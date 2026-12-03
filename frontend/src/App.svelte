@@ -108,11 +108,13 @@
     if (window.location.pathname === '/me') {
       activeTab = 'profile';
       readerState = null;
+      window.history.replaceState({}, '', '/#profile');
       return;
     }
     if (window.location.pathname.startsWith('/admin')) {
       activeTab = 'system';
       readerState = null;
+      window.history.replaceState({}, '', '/#system');
       return;
     }
     const m = window.location.pathname.match(/^\/read\/(\d+)(?:\/([a-zA-Z0-9]+))?/);
@@ -312,11 +314,19 @@
     }
   }
 
-  function handleNavigate(event) {
-    activeTab = event.detail.tab;
-    if (typeof window !== 'undefined' && window.location.hash !== `#${activeTab}`) {
-      window.location.hash = `#${activeTab}`;
+  function navigateToTab(tab) {
+    activeTab = tab;
+    if (typeof window !== 'undefined') {
+      if (window.location.pathname !== '/') {
+        window.history.replaceState({}, '', `/#${activeTab}`);
+      } else if (window.location.hash !== `#${activeTab}`) {
+        window.location.hash = `#${activeTab}`;
+      }
     }
+  }
+
+  function handleNavigate(event) {
+    navigateToTab(event.detail.tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -324,10 +334,7 @@
     searchQuery = event.detail.query;
     currentPage = 1;
     if (activeTab !== 'library') {
-      activeTab = 'library';
-      if (typeof window !== 'undefined' && window.location.hash !== '#library') {
-        window.location.hash = '#library';
-      }
+      navigateToTab('library');
     }
     clearTimeout(searchDebounceTimer);
     searchDebounceTimer = setTimeout(() => {
@@ -483,9 +490,13 @@
     {:else if activeTab === 'acquire'}
       <AcquireView {mamStatus} bind:subTab={acquireSubTab} />
     {:else if activeTab === 'system'}
-      <SystemView bind:subTab={systemSubTab} on:selectBook={handleSelectBook} />
+      <SystemView
+        bind:subTab={systemSubTab}
+        on:selectBook={handleSelectBook}
+        on:readBook={(e) => openReader(e.detail.bookId, e.detail.format || '', e.detail.book || null)}
+      />
     {:else if activeTab === 'profile'}
-      <ProfileView {currentUser} on:openSystem={() => { activeTab = 'system'; window.location.hash = '#/system'; }} />
+      <ProfileView {currentUser} on:openSystem={() => navigateToTab('system')} />
     {/if}
   </main>
 

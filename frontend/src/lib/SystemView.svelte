@@ -203,7 +203,7 @@
     {#if subTab === 'cwa_settings'}
       <CWASettingsView />
     {:else if subTab === 'fts'}
-      <FTSView on:selectBook={(e) => dispatch('selectBook', e.detail)} />
+      <FTSView on:selectBook={(e) => dispatch('selectBook', e.detail)} on:readBook={(e) => dispatch('readBook', e.detail)} />
     {:else if subTab === 'duplicates'}
       <DuplicatesView />
     {:else if subTab === 'plugins'}

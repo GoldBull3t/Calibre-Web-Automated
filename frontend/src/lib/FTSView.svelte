@@ -60,7 +60,7 @@
   }
 
   function readBook(bookId) {
-    window.location.href = `/read/${bookId}`;
+    dispatch('readBook', { bookId });
   }
 </script>
 
