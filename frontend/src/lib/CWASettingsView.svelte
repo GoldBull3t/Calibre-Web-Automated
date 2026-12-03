@@ -8,6 +8,8 @@
   let runningFixer = false;
   let runningConverter = false;
   let creatingBackup = false;
+  let cleaningMetadata = false;
+  let quarantineItems = [];
   let actionMessage = '';
 
   let passkeys = [];
@@ -37,7 +39,7 @@
       settings = await resS.json();
       const bData = await resB.json();
       backups = bData.backups || [];
-      await Promise.all([loadPasskeys(), loadOIDC()]);
+      await Promise.all([loadPasskeys(), loadOIDC(), loadQuarantine()]);
     } catch (e) {
       console.error(e);
     } finally {
@@ -151,6 +153,30 @@
       oidcMsg = 'Erro de comunicação ao guardar OIDC.';
     } finally {
       savingOIDC = false;
+    }
+  }
+
+  async function loadQuarantine() {
+    try {
+      const res = await fetch('/api/quarantine');
+      if (res.ok) {
+        const data = await res.json();
+        quarantineItems = Array.isArray(data) ? data : [];
+      }
+    } catch {}
+  }
+
+  async function triggerCleanMetadata() {
+    cleaningMetadata = true;
+    actionMessage = 'A limpar e normalizar títulos e autores da biblioteca...';
+    try {
+      const res = await fetch('/api/enrich/clean-library', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      actionMessage = data.message || (res.ok ? 'Limpeza de metadados concluída!' : (data.error || 'Erro ao limpar metadados.'));
+    } catch {
+      actionMessage = 'Erro de rede ao limpar metadados.';
+    } finally {
+      cleaningMetadata = false;
     }
   }
 
@@ -309,8 +335,34 @@
           <span class="provider-pill">✓ OpenLibrary</span>
           <span class="provider-pill">✓ Hardcover API</span>
         </div>
+        <div class="service-actions" style="margin-top: 10px;">
+          <button type="button" class="btn btn-secondary btn-sm" on:click={triggerCleanMetadata} disabled={cleaningMetadata}>
+            {cleaningMetadata ? 'A limpar...' : 'Limpar Metadados da Biblioteca'}
+          </button>
+        </div>
       </div>
     </div>
+
+    <!-- Quarantine Section -->
+    {#if quarantineItems.length > 0}
+      <div class="backups-section glass" style="margin-bottom: 20px;">
+        <div class="backups-header">
+          <div>
+            <h3>Quarentena de Ingestão</h3>
+            <p>Ficheiros bloqueados ou com erro durante a ingestão automática.</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" on:click={loadQuarantine}>Atualizar</button>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px;">
+          {#each quarantineItems as q}
+            <div style="display:flex; justify-content:space-between; gap:12px; padding:10px 12px; border-radius:8px; background:var(--bg-primary); border:1px solid var(--border-primary); font-size:13px;">
+              <span><strong>{q.filename || q.file_path || 'Ficheiro'}</strong></span>
+              <span style="color:var(--text-secondary);">{q.reason || q.status || 'Em quarentena'}</span>
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
 
     <!-- Backups Section -->
     <div class="backups-section glass">

@@ -180,12 +180,11 @@
     z-index: 10;
     width: 22px;
     height: 22px;
-    background: rgba(0, 0, 0, 0.6);
+    background: rgba(0, 0, 0, 0.65);
     border-radius: 4px;
     display: flex;
     align-items: center;
     justify-content: center;
-    backdrop-filter: blur(4px);
   }
   .checkbox-wrap input {
     cursor: pointer;
@@ -230,7 +229,6 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    backdrop-filter: blur(4px);
     box-shadow: 0 2px 8px rgba(0,0,0,0.4);
     z-index: 5;
   }

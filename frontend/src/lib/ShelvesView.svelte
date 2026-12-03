@@ -326,9 +326,9 @@
   }
 
   .icon-time {
-    background: rgba(56, 189, 248, 0.12);
-    color: #38bdf8;
-    border: 1px solid rgba(56, 189, 248, 0.25);
+    background: var(--accent-glow);
+    color: var(--accent);
+    border: 1px solid var(--border-secondary);
   }
   .icon-star {
     background: rgba(245, 158, 11, 0.12);

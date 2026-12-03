@@ -391,9 +391,9 @@
     background: rgba(255, 255, 255, 0.06);
   }
   .pill-btn.active {
-    background: rgba(59, 130, 246, 0.15);
-    border-color: rgba(59, 130, 246, 0.4);
-    color: #38bdf8;
+    background: var(--accent-glow);
+    border-color: var(--accent);
+    color: var(--accent);
     font-weight: 600;
   }
 
@@ -401,9 +401,9 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    background: rgba(59, 130, 246, 0.15);
-    border: 1px solid rgba(59, 130, 246, 0.4);
-    color: #38bdf8;
+    background: var(--accent-glow);
+    border: 1px solid var(--border-secondary);
+    color: var(--accent);
     padding: 2px 10px;
     border-radius: 6px;
     font-size: 12px;
@@ -412,7 +412,7 @@
   .clear-filter {
     background: transparent;
     border: none;
-    color: #38bdf8;
+    color: var(--accent);
     cursor: pointer;
     font-size: 11px;
   }

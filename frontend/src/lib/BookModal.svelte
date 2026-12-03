@@ -878,8 +878,7 @@
     max-width: 840px;
     width: 100%;
     background: rgba(18, 20, 26, 0.94);
-    backdrop-filter: blur(28px);
-    -webkit-backdrop-filter: blur(28px);
+    backdrop-filter: none;
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 20px;
     box-shadow: 0 32px 70px -15px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.05);
@@ -977,8 +976,7 @@
     right: 10px;
     left: 10px;
     background: rgba(18, 20, 26, 0.85);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    background: var(--bg-secondary);
     border: 1px solid rgba(255, 255, 255, 0.15);
     border-radius: 20px;
     padding: 6px 12px;
@@ -1416,8 +1414,7 @@
     position: absolute;
     inset: 0;
     background: rgba(0, 0, 0, 0.8);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    box-shadow: var(--shadow-lg);
     display: flex;
     align-items: center;
     justify-content: center;

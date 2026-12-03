@@ -549,7 +549,7 @@
                   <button type="button" style="flex:1; background:transparent; border:none; color:inherit; text-align:left; cursor:pointer; padding:0;" on:click={() => { const p = parseInt((ann.location || '').replace('page:', ''), 10); if (p) goToPage(p); }}>
                     <div class="hit-chap">Página {(ann.location || '').replace('page:', '')}</div>
                     <div class="hit-excerpt" style="font-style:italic;">"{ann.text}"</div>
-                    {#if ann.note}<div class="hit-excerpt" style="color:#38bdf8; margin-top:4px;">{ann.note}</div>{/if}
+                    {#if ann.note}<div class="hit-excerpt" style="color:#d97706; margin-top:4px;">{ann.note}</div>{/if}
                   </button>
                   <button type="button" style="background:transparent; border:none; color:#94a3b8; cursor:pointer; font-size:16px;" on:click={() => deleteAnnotation(ann)}>×</button>
                 </div>
@@ -688,19 +688,18 @@
     z-index: 2000;
     display: flex;
     flex-direction: column;
-    background: #111827;
-    color: #e2e8f0;
+    background: #11100f;
+    color: #ede9e0;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   }
 
-  .pdf-shell.mode-dark { background: #070a11; }
+  .pdf-shell.mode-dark { background: #0b0a09; }
   .pdf-shell.mode-sepia { background: #292218; }
 
   .pdf-topbar, .pdf-bottombar {
     height: 50px;
-    background: rgba(15, 23, 42, 0.94);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    backdrop-filter: blur(12px);
+    background: #191816;
+    border-bottom: 1px solid rgba(237, 233, 224, 0.09);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -767,7 +766,7 @@
     border-color: rgba(255, 255, 255, 0.12);
   }
 
-  .icon-btn.active { color: #38bdf8; }
+  .icon-btn.active { color: #d97706; }
   .icon-btn:disabled { opacity: 0.35; cursor: default; }
 
   .icon-btn svg {
@@ -820,7 +819,7 @@
     left: 0;
     width: 320px;
     max-width: 88vw;
-    background: rgba(15, 23, 42, 0.96);
+    background: rgba(25, 24, 22, 0.98);
     border-right: 1px solid rgba(255, 255, 255, 0.1);
     backdrop-filter: blur(16px);
     z-index: 25;
@@ -846,8 +845,8 @@
   }
 
   .drawer-tabs button.active {
-    color: #38bdf8;
-    border-bottom-color: #38bdf8;
+    color: #d97706;
+    border-bottom-color: #d97706;
   }
 
   .drawer-body {
@@ -874,7 +873,7 @@
   }
 
   .toc-item:hover { background: rgba(255, 255, 255, 0.07); }
-  .toc-item.current { color: #38bdf8; font-weight: 600; }
+  .toc-item.current { color: #d97706; font-weight: 600; }
   .toc-pg { font-size: 11px; opacity: 0.6; flex-shrink: 0; }
 
   .search-form {
@@ -894,7 +893,7 @@
   }
 
   .search-form button {
-    background: #0284c7;
+    background: #d97706;
     color: #fff;
     border: none;
     border-radius: 8px;
@@ -921,7 +920,7 @@
     cursor: pointer;
   }
 
-  .hit-chap { font-size: 11px; font-weight: 600; color: #38bdf8; margin-bottom: 3px; }
+  .hit-chap { font-size: 11px; font-weight: 600; color: #d97706; margin-bottom: 3px; }
   .hit-excerpt { font-size: 12px; opacity: 0.85; line-height: 1.4; }
 
   .empty-hint {
@@ -936,7 +935,7 @@
     top: 56px;
     right: 14px;
     width: 280px;
-    background: rgba(15, 23, 42, 0.96);
+    background: rgba(25, 24, 22, 0.98);
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 14px;
     padding: 14px;
@@ -975,9 +974,9 @@
   }
 
   .stepper-row button.active {
-    border-color: #38bdf8;
-    color: #38bdf8;
-    background: rgba(56, 189, 248, 0.15);
+    border-color: #d97706;
+    color: #d97706;
+    background: rgba(217, 119, 6, 0.14);
   }
 
   .page-jump {
@@ -1000,7 +999,7 @@
 
   .progress-slider {
     flex: 1;
-    accent-color: #38bdf8;
+    accent-color: #d97706;
     cursor: pointer;
   }
 
@@ -1016,7 +1015,7 @@
     width: 32px;
     height: 32px;
     border: 3px solid rgba(255, 255, 255, 0.15);
-    border-top-color: #38bdf8;
+    border-top-color: #d97706;
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
   }
@@ -1024,7 +1023,7 @@
   .fallback-btn {
     padding: 8px 14px;
     border-radius: 8px;
-    background: #0284c7;
+    background: #d97706;
     color: #fff;
     text-decoration: none;
     font-size: 13px;
@@ -1058,7 +1057,7 @@
   }
 
   .pdf-text-layer :global(::selection) {
-    background: rgba(56, 189, 248, 0.35);
+    background: rgba(217, 119, 6, 0.35);
   }
 
   .thumb-grid {
@@ -1082,8 +1081,8 @@
   }
 
   .thumb-card.active {
-    border-color: #38bdf8;
-    background: rgba(56, 189, 248, 0.14);
+    border-color: #d97706;
+    background: rgba(217, 119, 6, 0.14);
   }
 
   .thumb-canvas {
@@ -1101,7 +1100,7 @@
     left: 50%;
     transform: translateX(-50%);
     width: min(440px, calc(100vw - 32px));
-    background: rgba(15, 23, 42, 0.96);
+    background: rgba(25, 24, 22, 0.98);
     border: 1px solid rgba(255, 255, 255, 0.14);
     border-radius: 12px;
     padding: 10px 12px;
@@ -1124,7 +1123,7 @@
     font-size: 12px;
   }
   .sel-save {
-    background: #0284c7;
+    background: #d97706;
     color: #fff;
     border: none;
     border-radius: 8px;

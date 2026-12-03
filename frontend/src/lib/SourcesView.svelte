@@ -341,7 +341,7 @@
   <div class="cwa-page-header">
     <div>
       <h1 class="cwa-page-title">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 8px; vertical-align: middle;">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 8px; vertical-align: middle;">
           <circle cx="12" cy="12" r="10"></circle>
           <line x1="2" y1="12" x2="22" y2="12"></line>
           <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
@@ -592,7 +592,7 @@
                   <button type="button" class="cwa-op-card" style="width: 100%; text-align: left; margin-bottom: 10px; cursor: pointer;" on:click={() => { selectedSource = s.id; }}>
                     <div>
                       <div class="op-title">
-                        <span class="glyphicon glyphicon-book" style="color: #38bdf8; margin-right: 8px;"></span>
+                        <span class="glyphicon glyphicon-book" style="color: var(--accent); margin-right: 8px;"></span>
                         {s.name}
                       </div>
                       <div class="op-desc">{s.description}</div>
@@ -613,7 +613,7 @@
               </h3>
               <div style="display: flex; flex-direction: column; gap: 8px;">
                 {#each queueJobs.slice(0, 8) as job (job.id)}
-                  <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: rgba(15, 23, 42, 0.6); border-radius: 8px; border: 1px solid rgba(255,255,255,0.06); font-size: 12px;">
+                  <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: var(--bg-primary); border-radius: 8px; border: 1px solid var(--border-primary); font-size: 12px;">
                     <div>
                       <strong>{job.title}</strong>
                       <span style="color: #94a3b8; margin-left: 8px;">[{sourceName(job.source)}]</span>
@@ -661,7 +661,7 @@
               <div style="display: flex; justify-content: space-between; align-items: flex-start;">
                 <div class="cwa-setting-info">
                   <div class="cwa-setting-title">
-                    <span class="glyphicon glyphicon-cloud" style="color: #38bdf8; margin-right: 6px;"></span>
+                    <span class="glyphicon glyphicon-cloud" style="color: var(--accent); margin-right: 6px;"></span>
                     {s.name}
                     <span class="cwa-badge {s.enabled && s.configured ? 'cwa-badge-info' : 'cwa-badge-warning'}" style="margin-left: 8px;">
                       {s.enabled && s.configured ? 'Active' : s.configured ? 'Disabled' : 'Requires API Key'}
@@ -694,7 +694,7 @@
                           {f.label}
                         </label>
                         {#if f.secret}
-                          <button type="button" on:click={() => { showSecretMap[s.id + '_' + f.key] = !showSecretMap[s.id + '_' + f.key]; }} style="font-size: 11px; color: #38bdf8; background: none; border: none; padding: 0; cursor: pointer;">
+                          <button type="button" on:click={() => { showSecretMap[s.id + '_' + f.key] = !showSecretMap[s.id + '_' + f.key]; }} style="font-size: 11px; color: var(--accent); background: none; border: none; padding: 0; cursor: pointer;">
                             {showSecretMap[s.id + '_' + f.key] ? 'Hide' : 'Show'}
                           </button>
                         {/if}
@@ -832,9 +832,9 @@
   }
 
   .cwa-badge-info {
-    background: rgba(56, 189, 248, 0.15);
-    color: #38bdf8;
-    border: 1px solid rgba(56, 189, 248, 0.3);
+    background: var(--accent-glow);
+    color: var(--accent);
+    border: 1px solid var(--border-secondary);
   }
 
   .cwa-badge-warning {
@@ -852,8 +852,8 @@
   }
 
   .cwa-metric-box {
-    background: rgba(18, 25, 38, 0.65);
-    border: 1px solid rgba(255, 255, 255, 0.07);
+    background: var(--bg-card);
+    border: 1px solid var(--border-primary);
     border-radius: 12px;
     padding: 16px 20px;
   }
@@ -862,7 +862,7 @@
     font-size: 11px;
     text-transform: uppercase;
     letter-spacing: 0.5px;
-    color: #94a3b8;
+    color: var(--text-secondary);
     margin-bottom: 6px;
     font-weight: 600;
   }
@@ -873,27 +873,27 @@
     letter-spacing: -0.5px;
   }
 
-  .cwa-metric-value.cyan { color: #38bdf8; }
-  .cwa-metric-value.green { color: #34d399; }
-  .cwa-metric-value.amber { color: #fbbf24; }
+  .cwa-metric-value.cyan { color: var(--accent); }
+  .cwa-metric-value.green { color: var(--success); }
+  .cwa-metric-value.amber { color: var(--warning); }
 
-  /* CWA Panel Surface (Identical to /me & /cwa-settings) */
+  /* CWA Panel Surface */
   .cwa-panel {
-    background: rgba(18, 25, 38, 0.75);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: var(--bg-card);
+    border: 1px solid var(--border-primary);
     border-radius: 14px;
     padding: 24px;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
+    box-shadow: var(--shadow-md);
   }
 
   .cwa-panel-title {
     font-size: 18px;
     font-weight: 700;
     letter-spacing: -0.3px;
-    color: #ffffff;
+    color: var(--text-primary);
     margin: 0 0 16px;
     padding-bottom: 12px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    border-bottom: 1px solid var(--border-primary);
   }
 
   /* Sub-tabs inside CWA panel */
@@ -901,7 +901,7 @@
     display: flex;
     gap: 10px;
     margin-bottom: 20px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    border-bottom: 1px solid var(--border-primary);
     padding-bottom: 12px;
   }
 
@@ -913,7 +913,7 @@
     background: transparent;
     border: 1px solid transparent;
     border-radius: 8px;
-    color: #94a3b8;
+    color: var(--text-secondary);
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
@@ -921,14 +921,14 @@
   }
 
   .cwa-tab-btn:hover {
-    color: #ffffff;
-    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-primary);
+    background: var(--bg-card-hover);
   }
 
   .cwa-tab-btn.active {
-    background: rgba(56, 189, 248, 0.12);
-    border-color: rgba(56, 189, 248, 0.35);
-    color: #38bdf8;
+    background: var(--accent-glow);
+    border-color: var(--border-secondary);
+    color: var(--accent);
   }
 
   /* Search row */
@@ -947,18 +947,18 @@
 
   .cwa-input, .cwa-select {
     height: 38px;
-    background: rgba(11, 15, 25, 0.8) !important;
-    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    background: var(--bg-primary) !important;
+    border: 1px solid var(--border-secondary) !important;
     border-radius: 8px !important;
-    color: #ffffff !important;
+    color: var(--text-primary) !important;
     font-size: 13.5px !important;
     padding: 0 12px !important;
     outline: none;
   }
 
   .cwa-input:focus, .cwa-select:focus {
-    border-color: #38bdf8 !important;
-    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2) !important;
+    border-color: var(--accent) !important;
+    box-shadow: 0 0 0 2px var(--accent-glow) !important;
   }
 
   .clear-btn {
@@ -1051,8 +1051,8 @@
   }
 
   .cwa-op-card:hover {
-    background: rgba(30, 41, 59, 0.7);
-    border-color: rgba(56, 189, 248, 0.3);
+    background: var(--bg-card-hover);
+    border-color: var(--accent);
     text-decoration: none;
     transform: translateY(-1px);
   }
@@ -1129,7 +1129,7 @@
   }
 
   .cwa-switch input:checked + .cwa-slider {
-    background-color: #3b82f6;
+    background-color: var(--accent);
   }
 
   .cwa-switch input:checked + .cwa-slider:before {

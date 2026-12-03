@@ -18,10 +18,10 @@
   export let onClose = () => { window.location.href = '/'; };
 
   const THEMES = {
-    light: { name: 'Claro', bg: '#ffffff', fg: '#1e293b', uiBg: 'rgba(255,255,255,0.92)', uiBorder: '#e2e8f0', accent: '#0284c7' },
-    sepia: { name: 'Sépia', bg: '#f4ecd8', fg: '#433422', uiBg: 'rgba(244,236,216,0.94)', uiBorder: '#dfd3b8', accent: '#9a5b13' },
-    slate: { name: 'Ardósia', bg: '#1e293b', fg: '#f1f5f9', uiBg: 'rgba(30,41,59,0.94)', uiBorder: 'rgba(255,255,255,0.1)', accent: '#38bdf8' },
-    dark:  { name: 'Noturno', bg: '#090d16', fg: '#e2e8f0', uiBg: 'rgba(15,23,42,0.94)', uiBorder: 'rgba(255,255,255,0.08)', accent: '#38bdf8' },
+    light: { name: 'Claro', bg: '#ffffff', fg: '#1c1917', uiBg: 'rgba(255,255,255,0.96)', uiBorder: '#e7e5e4', accent: '#b45309' },
+    sepia: { name: 'Sépia', bg: '#f4ecd8', fg: '#433422', uiBg: 'rgba(244,236,216,0.96)', uiBorder: '#dfd3b8', accent: '#9a5b13' },
+    slate: { name: 'Ardósia', bg: '#1e1d1b', fg: '#ede9e0', uiBg: 'rgba(30,29,27,0.96)', uiBorder: 'rgba(237,233,224,0.1)', accent: '#d97706' },
+    dark:  { name: 'Noturno', bg: '#11100f', fg: '#ede9e0', uiBg: 'rgba(25,24,22,0.96)', uiBorder: 'rgba(237,233,224,0.09)', accent: '#d97706' },
   };
 
   const FONTS = [
@@ -1025,7 +1025,7 @@
   .toc-item.current {
     color: var(--ui-accent);
     font-weight: 600;
-    background: rgba(56, 189, 248, 0.08);
+    background: rgba(217, 119, 6, 0.12);
   }
 
   .bm-list, .search-results {
@@ -1177,7 +1177,7 @@
   .stepper-row button.active, .font-grid button.active {
     border-color: var(--ui-accent);
     color: var(--ui-accent);
-    background: rgba(56, 189, 248, 0.12);
+    background: rgba(217, 119, 6, 0.14);
   }
 
   .stepper-row input[type="range"] {

@@ -48,11 +48,10 @@
     gap: 12px;
     padding: 12px 16px;
     border-radius: 12px;
-    background: var(--bg-card, rgba(22, 27, 34, 0.88));
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.08);
-    color: var(--text-primary, #f0f6fc);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-secondary);
+    box-shadow: var(--shadow-lg);
+    color: var(--text-primary);
     animation: toast-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   }
 

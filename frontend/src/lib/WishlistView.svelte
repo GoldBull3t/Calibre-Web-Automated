@@ -118,7 +118,7 @@
     </div>
 
     {#if msg}
-      <div style="margin-top: 12px; padding: 10px 14px; border-radius: 8px; background: rgba(56, 189, 248, 0.12); color: #38bdf8; font-size: 13px;">
+      <div style="margin-top: 12px; padding: 10px 14px; border-radius: 8px; background: var(--accent-glow); color: var(--accent); font-size: 13px;">
         {msg}
       </div>
     {/if}
