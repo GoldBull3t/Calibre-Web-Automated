@@ -21,6 +21,58 @@
   let newUserAdmin = false;
   let creatingUser = false;
 
+  let editingUser = null;
+  let editRole = 0;
+  let editPassword = '';
+  let savingUser = false;
+
+  const ROLE_FLAGS = [
+    { flag: 1, label: 'Admin' },
+    { flag: 2, label: 'Download' },
+    { flag: 4, label: 'Upload' },
+    { flag: 8, label: 'Editar' },
+    { flag: 64, label: 'Apagar Livros' },
+    { flag: 128, label: 'Leitor Web' },
+  ];
+
+  function openEditUser(u) {
+    editingUser = { ...u };
+    editRole = u.role || 0;
+    editPassword = '';
+  }
+
+  function toggleRoleFlag(flag) {
+    editRole = (editRole & flag) ? (editRole & ~flag) : (editRole | flag);
+  }
+
+  async function saveEditUser() {
+    if (!editingUser) return;
+    savingUser = true;
+    try {
+      const res = await fetch(`/api/admin/users/${editingUser.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: editingUser.email || '',
+          kindle_mail: editingUser.kindle_mail || '',
+          role: editRole,
+          password: editPassword,
+        }),
+      });
+      if (res.ok) {
+        toast.success('Permissões atualizadas!');
+        editingUser = null;
+        await loadUsers();
+      } else {
+        toast.error('Erro ao atualizar utilizador.');
+      }
+    } catch {
+      toast.error('Erro de rede.');
+    } finally {
+      savingUser = false;
+    }
+  }
+
   async function createUser() {
     if (!newUserName.trim() || !newUserPass) return;
     creatingUser = true;
@@ -188,16 +240,44 @@
                       {/if}
                     </td>
                     <td>
-                      {#if u.id !== 1}
-                        <button type="button" class="btn btn-danger btn-sm" style="height:28px; padding:0 10px; font-size:12px;" on:click={() => deleteUser(u)}>
-                          Remover
+                      <div style="display:flex; gap:6px;">
+                        <button type="button" class="btn btn-secondary btn-sm" style="height:28px; padding:0 10px; font-size:12px;" on:click={() => openEditUser(u)}>
+                          Permissões
                         </button>
-                      {/if}
+                        {#if u.id !== 1}
+                          <button type="button" class="btn btn-danger btn-sm" style="height:28px; padding:0 10px; font-size:12px;" on:click={() => deleteUser(u)}>
+                            Remover
+                          </button>
+                        {/if}
+                      </div>
                     </td>
                   </tr>
                 {/each}
               </tbody>
             </table>
+          </div>
+        {/if}
+
+        {#if editingUser}
+          <div class="new-user-form" style="margin-top:16px; flex-direction:column; align-items:stretch;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong>Editar Permissões — {editingUser.name}</strong>
+              <button type="button" class="btn btn-secondary btn-sm" on:click={() => editingUser = null}>Fechar</button>
+            </div>
+            <div style="display:flex; gap:12px; flex-wrap:wrap; padding:6px 0;">
+              {#each ROLE_FLAGS as rf}
+                <label class="admin-check">
+                  <input type="checkbox" checked={(editRole & rf.flag) !== 0} on:change={() => toggleRoleFlag(rf.flag)} />
+                  <span>{rf.label}</span>
+                </label>
+              {/each}
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <input type="password" bind:value={editPassword} placeholder="Nova palavra-passe (opcional)" />
+              <button type="button" class="btn btn-primary btn-sm" on:click={saveEditUser} disabled={savingUser}>
+                {savingUser ? 'A guardar...' : 'Guardar Permissões'}
+              </button>
+            </div>
           </div>
         {/if}
       </div>

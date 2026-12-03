@@ -434,6 +434,7 @@ func main() {
 	mux.HandleFunc("GET /api/admin/plugins", h.PluginsList)
 	mux.HandleFunc("GET /api/admin/users", h.APIAdminUsers)
 	mux.HandleFunc("POST /api/admin/users", h.APICreateAdminUser)
+	mux.HandleFunc("PUT /api/admin/users/{id}", h.APIUpdateAdminUser)
 	mux.HandleFunc("DELETE /api/admin/users/{id}", h.APIDeleteAdminUser)
 	mux.HandleFunc("POST /api/admin/plugins/upload", h.PluginsUpload)
 	mux.HandleFunc("POST /api/admin/plugins/toggle/{filename}", h.PluginsToggle)

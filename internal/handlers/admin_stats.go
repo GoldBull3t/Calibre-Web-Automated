@@ -123,6 +123,40 @@ func (h *Handler) APIDeleteAdminUser(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
 }
 
+// APIUpdateAdminUser atualiza email, permissões (role bitflags) e opcionalmente a palavra-passe.
+func (h *Handler) APIUpdateAdminUser(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "ID inválido")
+		return
+	}
+	var req struct {
+		Email      string `json:"email"`
+		KindleMail string `json:"kindle_mail"`
+		Role       int    `json:"role"`
+		Password   string `json:"password"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "JSON inválido")
+		return
+	}
+	if err := h.db.UpdateUser(r.Context(), id, strings.TrimSpace(req.Email), strings.TrimSpace(req.KindleMail), req.Role); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if req.Password != "" {
+		hash, err := auth.HashPassword(req.Password)
+		if err == nil {
+			_ = h.db.UpdateUserProfile(r.Context(), id, strings.TrimSpace(req.Email), strings.TrimSpace(req.KindleMail), "", "", hash)
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
+}
+
 // Tasks entrega a página de monitorização de tarefas do Calibre-Web.
 func (h *Handler) Tasks(w http.ResponseWriter, r *http.Request) {
 	u := h.CurrentUser(r)

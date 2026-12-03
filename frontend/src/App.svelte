@@ -9,8 +9,6 @@
   import AcquireView from './lib/AcquireView.svelte';
   import SystemView from './lib/SystemView.svelte';
   import ProfileView from './lib/ProfileView.svelte';
-  import EpubReader from './lib/EpubReader.svelte';
-  import PdfReader from './lib/PdfReader.svelte';
   import Toast from './lib/Toast.svelte';
   import { toast } from './lib/toast.js';
   
@@ -54,6 +52,7 @@
 
   let selectedBookId = null;
   let readerState = null;
+  let showShortcutsModal = false;
   let mamStatus = null;
   let showUploadModal = false;
   let uploadFiles = null;
@@ -162,9 +161,20 @@
     fetchContinueReading();
   }
 
+  function handleGlobalShortcuts(e) {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) return;
+    if (e.key === '?' && !readerState) {
+      e.preventDefault();
+      showShortcutsModal = !showShortcutsModal;
+    } else if (e.key === 'Escape' && showShortcutsModal) {
+      showShortcutsModal = false;
+    }
+  }
+
   onMount(async () => {
     window.addEventListener('hashchange', onHashChange);
     window.addEventListener('popstate', syncReaderFromPath);
+    window.addEventListener('keydown', handleGlobalShortcuts);
     syncReaderFromPath();
     await Promise.all([
       fetchBooks(),
@@ -179,6 +189,7 @@
     if (typeof window !== 'undefined') {
       window.removeEventListener('hashchange', onHashChange);
       window.removeEventListener('popstate', syncReaderFromPath);
+      window.removeEventListener('keydown', handleGlobalShortcuts);
     }
     if (sseSource) {
       sseSource.close();
@@ -490,15 +501,39 @@
     {/key}
   {/if}
 
-  <!-- Modern EPUB / PDF Reader Overlay -->
+  <!-- Modern EPUB / PDF Reader Overlay (Lazy Code-Split) -->
   {#if readerState}
     {#key `${readerState.bookId}-${readerState.format}`}
       {#if readerState.format === 'pdf'}
-        <PdfReader bookId={readerState.bookId} book={readerState.book} onClose={closeReader} />
+        {#await import('./lib/PdfReader.svelte') then { default: PdfReader }}
+          <PdfReader bookId={readerState.bookId} book={readerState.book} onClose={closeReader} />
+        {/await}
       {:else}
-        <EpubReader bookId={readerState.bookId} book={readerState.book} format={readerState.format} onClose={closeReader} />
+        {#await import('./lib/EpubReader.svelte') then { default: EpubReader }}
+          <EpubReader bookId={readerState.bookId} book={readerState.book} format={readerState.format} onClose={closeReader} />
+        {/await}
       {/if}
     {/key}
+  {/if}
+
+  <!-- Global Keyboard Shortcuts Modal (?) -->
+  {#if showShortcutsModal}
+    <div class="modal-overlay" on:click={() => showShortcutsModal = false} on:keydown={(e) => { if (e.key === 'Escape') showShortcutsModal = false; }} role="presentation">
+      <div class="modal-content" style="max-width: 480px; padding: 24px;" on:click|stopPropagation on:keydown={() => {}} role="dialog" aria-modal="true" tabindex="-1">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+          <h3 class="editorial-title" style="font-size:19px;">Atalhos de Teclado</h3>
+          <button type="button" class="btn btn-secondary btn-sm" on:click={() => showShortcutsModal = false}>Esc</button>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:10px; font-size:13px;">
+          <div style="display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--border-primary);"><span>Pesquisa rápida</span><kbd>/</kbd> ou <kbd>Ctrl+K</kbd></div>
+          <div style="display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--border-primary);"><span>Abrir esta ajuda</span><kbd>?</kbd></div>
+          <div style="display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--border-primary);"><span>Página anterior / seguinte (Leitor)</span><span><kbd>←</kbd> <kbd>→</kbd></span></div>
+          <div style="display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--border-primary);"><span>Ecrã completo (Leitor)</span><kbd>F</kbd></div>
+          <div style="display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--border-primary);"><span>Alternar modo visual PDF</span><kbd>D</kbd></div>
+          <div style="display:flex; justify-content:space-between; padding:6px 0;"><span>Zoom PDF</span><span><kbd>+</kbd> <kbd>-</kbd></span></div>
+        </div>
+      </div>
+    </div>
   {/if}
 
   <!-- Upload Modal -->

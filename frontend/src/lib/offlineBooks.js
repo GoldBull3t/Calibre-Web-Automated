@@ -45,3 +45,42 @@ export async function toggleBookOfflineCache(bookId, format) {
 
   return true;
 }
+
+export async function listOfflineBooks() {
+  if (typeof caches === 'undefined') return [];
+  try {
+    const cache = await caches.open(OFFLINE_CACHE_NAME);
+    const keys = await cache.keys();
+    const books = [];
+    for (const req of keys) {
+      const m = new URL(req.url).pathname.match(/^\/show\/(\d+)\/([a-zA-Z0-9]+)\//);
+      if (!m) continue;
+      const bookId = Number(m[1]);
+      const format = m[2].toLowerCase();
+      let sizeBytes = 0;
+      let title = `Livro #${bookId}`;
+      try {
+        const res = await cache.match(req);
+        const len = res?.headers?.get('Content-Length');
+        if (len) sizeBytes = Number(len) || 0;
+        else if (res) sizeBytes = (await res.clone().blob()).size;
+      } catch {}
+      try {
+        const metaRes = await cache.match(`/api/books/${bookId}`);
+        if (metaRes?.ok) {
+          const meta = await metaRes.json();
+          if (meta?.title) title = meta.title;
+        }
+      } catch {}
+      books.push({ bookId, format, title, sizeBytes });
+    }
+    return books;
+  } catch {
+    return [];
+  }
+}
+
+export async function clearAllOfflineBooks() {
+  if (typeof caches === 'undefined') return;
+  await caches.delete(OFFLINE_CACHE_NAME);
+}

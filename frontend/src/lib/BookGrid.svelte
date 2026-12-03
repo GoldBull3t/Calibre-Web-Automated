@@ -27,6 +27,12 @@
   let selectMode = false;
   let selectedIds = new Set();
   let batchLoading = false;
+  let viewMode = (typeof localStorage !== 'undefined' && localStorage.getItem('cwa_grid_mode')) || 'grid';
+
+  function setViewMode(mode) {
+    viewMode = mode;
+    try { localStorage.setItem('cwa_grid_mode', mode); } catch {}
+  }
 
   $: totalPages = Math.ceil(totalBooks / pageSize) || 1;
 
@@ -187,6 +193,11 @@
     </div>
 
     <div class="controls-right">
+      <div class="view-toggle" role="group" aria-label="Modo de visualização">
+        <button type="button" class="pill-btn" class:active={viewMode === 'grid'} on:click={() => setViewMode('grid')} title="Vista em Grelha">Grelha</button>
+        <button type="button" class="pill-btn" class:active={viewMode === 'list'} on:click={() => setViewMode('list')} title="Vista em Lista">Lista</button>
+      </div>
+
       <!-- Multi-select toggle -->
       <button 
         class="btn btn-secondary btn-sm" 
@@ -224,19 +235,65 @@
       <p>Experimenta alterar os termos de pesquisa ou o filtro selecionado.</p>
     </div>
   {:else}
-    <!-- Books Grid -->
-    <div class="books-grid">
-      {#each books as book (book.id)}
-        <BookCard 
-          {book} 
-          {selectMode} 
-          isSelected={selectedIds.has(book.id)}
-          on:select={handleSelectBook} 
-          on:toggleSelect={toggleBookSelect}
-          on:read={(e) => dispatch('readBook', { bookId: e.detail.book.id, book: e.detail.book })}
-        />
-      {/each}
-    </div>
+    <!-- Books Grid / List -->
+    {#if viewMode === 'list'}
+      <div class="books-table-wrap">
+        <table class="books-table">
+          <thead>
+            <tr>
+              <th>Livro</th>
+              <th>Autor</th>
+              <th>Série</th>
+              <th>Formatos</th>
+              <th>Estado</th>
+              <th>Ações</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each books as book (book.id)}
+              <tr on:click={() => dispatch('selectBook', { book })} style="cursor:pointer;">
+                <td class="tbl-title-cell">
+                  <img src="/cover/{book.id}" alt={book.title} class="tbl-cover" on:error={(e) => { e.target.src = '/static/generic_cover.svg'; }} />
+                  <span class="tbl-title">{book.title}</span>
+                </td>
+                <td>{book.authors?.length ? book.authors.join(', ') : 'Desconhecido'}</td>
+                <td>{book.series ? `${book.series} #${book.series_index}` : '—'}</td>
+                <td>
+                  {#if book.formats?.length}
+                    {book.formats.map(f => f.format).join(', ')}
+                  {:else}
+                    —
+                  {/if}
+                </td>
+                <td>
+                  {#if book.read_status}
+                    <span class="badge badge-success">Lido</span>
+                  {:else}
+                    <span class="badge badge-warning">Por ler</span>
+                  {/if}
+                </td>
+                <td on:click|stopPropagation>
+                  <button type="button" class="btn btn-primary btn-sm" style="height:28px !important; padding:0 10px !important; font-size:12px !important;" on:click={() => dispatch('readBook', { bookId: book.id, book })}>Ler</button>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {:else}
+      <div class="books-grid">
+        {#each books as book (book.id)}
+          <BookCard 
+            {book} 
+            {selectMode} 
+            isSelected={selectedIds.has(book.id)}
+            on:select={handleSelectBook} 
+            on:toggleSelect={toggleBookSelect}
+            on:read={(e) => dispatch('readBook', { bookId: e.detail.book.id, book: e.detail.book })}
+          />
+        {/each}
+      </div>
+    {/if}
 
     <!-- Pagination -->
     {#if totalPages > 1}
@@ -416,6 +473,56 @@
     cursor: pointer;
     font-size: 11px;
   }
+
+  .view-toggle { display: flex; gap: 4px; }
+
+  .books-table-wrap {
+    overflow-x: auto;
+    background: var(--bg-card);
+    border: 1px solid var(--border-primary);
+    border-radius: var(--radius-lg);
+  }
+
+  .books-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  .books-table th, .books-table td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border-primary);
+    vertical-align: middle;
+  }
+
+  .books-table th {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+  }
+
+  .books-table tbody tr:hover {
+    background: var(--bg-card-hover);
+  }
+
+  .tbl-title-cell {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 220px;
+  }
+
+  .tbl-cover {
+    width: 32px;
+    height: 48px;
+    object-fit: cover;
+    border-radius: 3px;
+    flex-shrink: 0;
+  }
+
+  .tbl-title { font-weight: 600; color: var(--text-primary); }
 
   .controls-right {
     display: flex;

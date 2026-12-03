@@ -2,6 +2,7 @@
   // @ts-nocheck
   import { onMount, createEventDispatcher } from 'svelte';
   import { toast } from './toast.js';
+  import { listOfflineBooks, toggleBookOfflineCache, clearAllOfflineBooks } from './offlineBooks.js';
 
   export let currentUser = null;
   const dispatch = createEventDispatcher();
@@ -15,6 +16,24 @@
 
   let passkeys = [];
   let loadingPasskeys = false;
+  let offlineBooks = [];
+  $: offlineTotalMB = (offlineBooks.reduce((acc, b) => acc + (b.sizeBytes || 0), 0) / (1024 * 1024)).toFixed(1);
+
+  async function loadOfflineBooks() {
+    offlineBooks = await listOfflineBooks();
+  }
+
+  async function removeOfflineItem(b) {
+    await toggleBookOfflineCache(b.bookId, b.format);
+    await loadOfflineBooks();
+    toast.info('Removido da cache offline.');
+  }
+
+  async function clearOfflineStorage() {
+    await clearAllOfflineBooks();
+    offlineBooks = [];
+    toast.info('Cache offline limpa.');
+  }
 
   $: if (currentUser) {
     if (!email && currentUser.email) email = currentUser.email;
@@ -97,6 +116,7 @@
   onMount(() => {
     loadUser();
     loadPasskeys();
+    loadOfflineBooks();
   });
 </script>
 
@@ -197,6 +217,30 @@
         </p>
         {#if currentUser?.downloads !== undefined}
           <div class="stat-pill">Transferências registadas: <strong>{currentUser.downloads}</strong></div>
+        {/if}
+      </div>
+
+      <div class="profile-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <h2 class="editorial-title">Armazenamento Offline</h2>
+          {#if offlineBooks.length > 0}
+            <button type="button" class="btn btn-secondary btn-sm" on:click={clearOfflineStorage}>Limpar Tudo</button>
+          {/if}
+        </div>
+        {#if offlineBooks.length === 0}
+          <p class="muted">Nenhum livro guardado offline neste dispositivo. Abre um livro e clica em <strong>Offline</strong> no leitor.</p>
+        {:else}
+          <p class="muted">{offlineBooks.length} {offlineBooks.length === 1 ? 'livro guardado' : 'livros guardados'} ({offlineTotalMB} MB)</p>
+          <div class="pk-list">
+            {#each offlineBooks as ob}
+              <div class="pk-row">
+                <a href={`/read/${ob.bookId}/${ob.format}`} style="color:var(--text-primary); text-decoration:none; font-weight:500;">
+                  {ob.title} <span style="color:var(--accent); font-size:11px;">({ob.format.toUpperCase()})</span>
+                </a>
+                <button type="button" class="btn btn-secondary btn-sm" on:click={() => removeOfflineItem(ob)}>Remover</button>
+              </div>
+            {/each}
+          </div>
         {/if}
       </div>
     </div>
