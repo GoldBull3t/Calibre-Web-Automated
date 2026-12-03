@@ -847,4 +847,113 @@ func (h *Handler) AjaxCheckUpdate(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(info)
 }
 
+// APIGetSMTP devolve as definições SMTP atuais (ocultando a palavra-passe).
+func (h *Handler) APIGetSMTP(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
+	s, err := h.db.GetSMTPSettings(r.Context())
+	if err != nil || s == nil {
+		s = &database.SMTPSettings{Port: 587}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"server":       s.Server,
+		"port":         s.Port,
+		"use_ssl":      s.UseSSL,
+		"login":        s.Login,
+		"from":         s.From,
+		"has_password": s.Password != "",
+	})
+}
+
+// APISaveSMTP guarda as definições SMTP.
+func (h *Handler) APISaveSMTP(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
+	var req struct {
+		Server   string `json:"server"`
+		Port     int    `json:"port"`
+		UseSSL   int    `json:"use_ssl"`
+		Login    string `json:"login"`
+		Password string `json:"password"`
+		From     string `json:"from"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "JSON inválido")
+		return
+	}
+	cur, _ := h.db.GetSMTPSettings(r.Context())
+	pwd := req.Password
+	if pwd == "" && cur != nil {
+		pwd = cur.Password
+	}
+	if req.Port <= 0 {
+		req.Port = 587
+	}
+	err := h.db.SaveSMTPSettings(r.Context(), database.SMTPSettings{
+		Server:   strings.TrimSpace(req.Server),
+		Port:     req.Port,
+		UseSSL:   req.UseSSL,
+		Login:    strings.TrimSpace(req.Login),
+		Password: pwd,
+		From:     strings.TrimSpace(req.From),
+	})
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
+}
+
+// APIAdminTasks devolve o estado consolidado das tarefas em background (Fila de Transferências, Quarentena e Serviços).
+func (h *Handler) APIAdminTasks(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
+
+	var queueCount int
+	var activeDownloads int
+	if h.dlQueue != nil {
+		jobs := h.dlQueue.List()
+		queueCount = len(jobs)
+		for _, j := range jobs {
+			if j.Status == "pending" || j.Status == "downloading" {
+				activeDownloads++
+			}
+		}
+	}
+
+	qItems, _ := h.db.ListQuarantineItems(r.Context(), "")
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"tasks": []map[string]any{
+			{
+				"name":     "Fila de Transferências",
+				"running":  activeDownloads > 0,
+				"progress": activeDownloads,
+				"total":    queueCount,
+				"message":  fmt.Sprintf("%d em curso / %d total", activeDownloads, queueCount),
+			},
+			{
+				"name":     "Quarentena de Ingestão",
+				"running":  len(qItems) > 0,
+				"progress": len(qItems),
+				"total":    len(qItems),
+				"message":  fmt.Sprintf("%d ficheiro(s) em quarentena", len(qItems)),
+			},
+			{
+				"name":     "Conversor & Reparador EPUB",
+				"running":  false,
+				"progress": 100,
+				"total":    100,
+				"message":  "Pronto para execução sob pedido",
+			},
+		},
+	})
+}
+
 

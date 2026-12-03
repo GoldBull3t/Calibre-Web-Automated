@@ -47,7 +47,10 @@
   let applyTags = true;
   let applyTitleAuthor = true;
 
-  onMount(loadBook);
+  onMount(() => {
+    loadBook();
+    loadShelvesForModal();
+  });
 
   async function loadBook() {
     loading = true;
@@ -182,6 +185,60 @@
       sendMsg = 'Falha no envio.';
     } finally {
       sending = false;
+    }
+  }
+
+  let convertTarget = 'kepub';
+  let converting = false;
+  let availableShelves = [];
+  let bookShelfIds = new Set();
+
+  async function loadShelvesForModal() {
+    try {
+      const res = await fetch('/api/shelves');
+      if (res.ok) {
+        const d = await res.json();
+        availableShelves = (d.shelves || d || []).filter(s => !s.is_magic);
+      }
+    } catch {}
+  }
+
+  async function toggleBookShelf(shelfId) {
+    const inShelf = bookShelfIds.has(shelfId);
+    const endpoint = inShelf ? `/shelf/remove/${shelfId}/${bookId}` : `/shelf/add/${shelfId}/${bookId}`;
+    try {
+      const res = await fetch(endpoint, { method: 'POST' });
+      if (res.ok) {
+        if (inShelf) bookShelfIds.delete(shelfId);
+        else bookShelfIds.add(shelfId);
+        bookShelfIds = new Set(bookShelfIds);
+        toast.success(inShelf ? 'Removido da estante.' : 'Adicionado à estante!');
+      }
+    } catch {}
+  }
+
+  async function convertBookFormat() {
+    converting = true;
+    try {
+      const body = new URLSearchParams({ target_format: convertTarget });
+      const res = await fetch(`/admin/book/convert/${bookId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.status !== 'error') {
+        toast.success(data.message || `Convertido para ${convertTarget.toUpperCase()}!`);
+        const bRes = await fetch(`/api/books/${bookId}`);
+        if (bRes.ok) book = await bRes.json();
+        dispatch('refresh');
+      } else {
+        toast.error(data.message || data.error || 'Erro ao converter formato.');
+      }
+    } catch {
+      toast.error('Erro de rede ao converter livro.');
+    } finally {
+      converting = false;
     }
   }
 
@@ -524,6 +581,38 @@
                 <span class="no-formats">Sem ficheiros associados</span>
               {/if}
             </div>
+
+            {#if book.formats && book.formats.length > 0}
+              <span class="section-label" style="margin-top: 12px; display:block;">Converter Formato</span>
+              <div style="display:flex; gap:6px; margin-top:6px;">
+                <select bind:value={convertTarget} style="flex:1; height:30px; background:var(--bg-primary); border:1px solid var(--border-secondary); border-radius:6px; color:var(--text-primary); padding:0 8px; font-size:12px;">
+                  <option value="kepub">KEPUB (Kobo)</option>
+                  <option value="epub">EPUB</option>
+                  <option value="mobi">MOBI</option>
+                  <option value="azw3">AZW3</option>
+                  <option value="pdf">PDF</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-sm" style="height:30px; font-size:11px;" on:click={convertBookFormat} disabled={converting}>
+                  {converting ? '...' : 'Converter'}
+                </button>
+              </div>
+            {/if}
+
+            {#if availableShelves.length > 0}
+              <span class="section-label" style="margin-top: 12px; display:block;">Estantes</span>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">
+                {#each availableShelves as sh}
+                  <button
+                    type="button"
+                    class="btn btn-format-pill"
+                    style={bookShelfIds.has(sh.id) ? 'border-color: var(--accent); color: var(--accent); background: var(--accent-glow);' : ''}
+                    on:click={() => toggleBookShelf(sh.id)}
+                  >
+                    <span>{bookShelfIds.has(sh.id) ? '✓' : '+'} {sh.name}</span>
+                  </button>
+                {/each}
+              </div>
+            {/if}
           </div>
 
           <!-- Danger Action: Delete -->

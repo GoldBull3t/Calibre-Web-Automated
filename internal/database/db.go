@@ -2618,6 +2618,26 @@ func (d *DB) GetSMTPSettings(ctx context.Context) (*SMTPSettings, error) {
 	return &s, nil
 }
 
+// SaveSMTPSettings guarda a configuração SMTP na tabela settings do app.db.
+func (d *DB) SaveSMTPSettings(ctx context.Context, s SMTPSettings) error {
+	if d.appPool == nil {
+		return errors.New("app.db não inicializado")
+	}
+	var count int
+	_ = d.appPool.QueryRowContext(ctx, `SELECT COUNT(*) FROM settings`).Scan(&count)
+	if count == 0 {
+		_, err := d.appPool.ExecContext(ctx, `
+			INSERT INTO settings (mail_server, mail_port, mail_use_ssl, mail_login, mail_password, mail_from)
+			VALUES (?, ?, ?, ?, ?, ?)
+		`, s.Server, s.Port, s.UseSSL, s.Login, s.Password, s.From)
+		return err
+	}
+	_, err := d.appPool.ExecContext(ctx, `
+		UPDATE settings SET mail_server = ?, mail_port = ?, mail_use_ssl = ?, mail_login = ?, mail_password = ?, mail_from = ?
+	`, s.Server, s.Port, s.UseSSL, s.Login, s.Password, s.From)
+	return err
+}
+
 // EnsureKOSyncTable garante a existência da tabela de sincronização do KOReader no app.db.
 func (d *DB) EnsureKOSyncTable(ctx context.Context) error {
 	if d.appPool == nil {

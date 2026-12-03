@@ -144,6 +144,55 @@
 
   let liveEvents = [];
   let eventSource = null;
+  let tasks = [];
+  let loadingTasks = false;
+
+  let smtp = { server: '', port: 587, use_ssl: 1, login: '', password: '', from: '', has_password: false };
+  let savingSmtp = false;
+
+  async function loadTasks() {
+    loadingTasks = true;
+    try {
+      const res = await fetch('/api/admin/tasks');
+      if (res.ok) {
+        const d = await res.json();
+        tasks = d.tasks || [];
+      }
+    } catch {} finally {
+      loadingTasks = false;
+    }
+  }
+
+  async function loadSMTP() {
+    try {
+      const res = await fetch('/api/admin/smtp');
+      if (res.ok) {
+        const d = await res.json();
+        smtp = { ...smtp, ...d, password: '' };
+      }
+    } catch {}
+  }
+
+  async function saveSMTP() {
+    savingSmtp = true;
+    try {
+      const res = await fetch('/api/admin/smtp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(smtp),
+      });
+      if (res.ok) {
+        toast.success('Configuração SMTP guardada!');
+        await loadSMTP();
+      } else {
+        toast.error('Erro ao guardar SMTP.');
+      }
+    } catch {
+      toast.error('Erro de rede.');
+    } finally {
+      savingSmtp = false;
+    }
+  }
 
   function startEventStream() {
     if (eventSource || typeof EventSource === 'undefined') return;
@@ -164,6 +213,11 @@
 
   $: if (subTab === 'events') {
     startEventStream();
+    loadTasks();
+  }
+
+  $: if (subTab === 'smtp' && !smtp.server) {
+    loadSMTP();
   }
 
   onDestroy(() => {
@@ -192,7 +246,10 @@
       Utilizadores
     </button>
     <button type="button" class="hub-tab" class:active={subTab === 'events'} on:click={() => subTab = 'events'}>
-      Eventos em Direto
+      Tarefas & Eventos
+    </button>
+    <button type="button" class="hub-tab" class:active={subTab === 'smtp'} on:click={() => subTab = 'smtp'}>
+      Email (SMTP)
     </button>
     <button type="button" class="hub-tab" class:active={subTab === 'stats'} on:click={() => subTab = 'stats'}>
       Estatísticas
@@ -316,6 +373,29 @@
         {/if}
       </div>
     {:else if subTab === 'events'}
+      <div class="users-panel" style="margin-bottom: 16px;">
+        <div class="users-head">
+          <div>
+            <h2 class="editorial-title">Estado das Tarefas em Background</h2>
+            <p>Conversão, reparação de EPUB e fila de transferências.</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" on:click={loadTasks} disabled={loadingTasks}>
+            {loadingTasks ? 'A atualizar...' : 'Atualizar'}
+          </button>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px;">
+          {#each tasks as t}
+            <div style="padding:12px; border-radius:8px; background:var(--bg-primary); border:1px solid var(--border-primary);">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                <strong style="font-size:13px;">{t.name}</strong>
+                <span class="badge {t.running ? 'badge-accent' : 'badge-success'}">{t.running ? 'Ativa' : 'Inativa'}</span>
+              </div>
+              <div style="font-size:12px; color:var(--text-secondary);">{t.message || (t.total ? `${t.progress}/${t.total}` : 'Sem atividade recente')}</div>
+            </div>
+          {/each}
+        </div>
+      </div>
+
       <div class="users-panel">
         <div class="users-head">
           <div>
@@ -338,6 +418,48 @@
           </div>
         {/if}
       </div>
+    {:else if subTab === 'smtp'}
+      <form class="users-panel" on:submit|preventDefault={saveSMTP}>
+        <div class="users-head">
+          <div>
+            <h2 class="editorial-title">Servidor de Email (SMTP / Send-to-Kindle)</h2>
+            <p>Configuração usada para enviar livros por email para Kindle ou Kobo.</p>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm" disabled={savingSmtp}>
+            {savingSmtp ? 'A guardar...' : 'Guardar SMTP'}
+          </button>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px;">
+          <label class="smtp-field">
+            <span>Servidor SMTP</span>
+            <input type="text" bind:value={smtp.server} placeholder="smtp.gmail.com" />
+          </label>
+          <label class="smtp-field">
+            <span>Porta</span>
+            <input type="number" bind:value={smtp.port} placeholder="587" />
+          </label>
+          <label class="smtp-field">
+            <span>Segurança</span>
+            <select bind:value={smtp.use_ssl}>
+              <option value={1}>TLS / STARTTLS</option>
+              <option value={2}>SSL Direto (465)</option>
+              <option value={0}>Sem encriptação</option>
+            </select>
+          </label>
+          <label class="smtp-field">
+            <span>Utilizador / Login</span>
+            <input type="text" bind:value={smtp.login} placeholder="utilizador@exemplo.com" />
+          </label>
+          <label class="smtp-field">
+            <span>Palavra-passe {smtp.has_password ? '(configurada)' : ''}</span>
+            <input type="password" bind:value={smtp.password} placeholder={smtp.has_password ? 'Manter atual' : 'Palavra-passe'} />
+          </label>
+          <label class="smtp-field">
+            <span>Remetente (From)</span>
+            <input type="email" bind:value={smtp.from} placeholder="biblioteca@exemplo.com" />
+          </label>
+        </div>
+      </form>
     {:else}
       <StatsView />
     {/if}
@@ -465,6 +587,25 @@
     color: var(--text-secondary);
     cursor: pointer;
     padding: 0 6px;
+  }
+
+  .smtp-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+
+  .smtp-field input, .smtp-field select {
+    height: 36px;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-secondary);
+    border-radius: 6px;
+    padding: 0 10px;
+    color: var(--text-primary);
+    font-size: 13px;
   }
 
   @media (max-width: 640px) {
