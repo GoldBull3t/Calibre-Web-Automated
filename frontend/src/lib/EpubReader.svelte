@@ -78,6 +78,10 @@
   let offlineCached = false;
   let offlineBusy = false;
   let markedReadPrompted = false;
+  let ttsPlaying = false;
+  let dictResult = '';
+  let dictLoading = false;
+  let touchStartX = 0;
   let saveTimer = null;
 
   $: activeTheme = THEMES[readerTheme] || THEMES.dark;
@@ -229,6 +233,69 @@
     }
   }
 
+  function stopTTS() {
+    ttsPlaying = false;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  }
+
+  function toggleTTS() {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      toast.error('Leitura em voz alta não suportada neste navegador.');
+      return;
+    }
+    if (ttsPlaying) {
+      stopTTS();
+      return;
+    }
+    try {
+      const contents = rendition?.getContents?.() || [];
+      const text = contents.map(c => c.document?.body?.innerText || '').join(' ').trim();
+      if (!text) {
+        toast.info('Sem texto visível nesta página.');
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text.slice(0, 4000));
+      utter.lang = book?.languages?.[0] || 'pt-PT';
+      utter.onend = () => {
+        if (ttsPlaying && !atEnd) {
+          nextPage();
+          setTimeout(() => { if (ttsPlaying) { ttsPlaying = false; toggleTTS(); } }, 500);
+        } else {
+          ttsPlaying = false;
+        }
+      };
+      utter.onerror = () => { ttsPlaying = false; };
+      ttsPlaying = true;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      ttsPlaying = false;
+    }
+  }
+
+  async function lookupWord(word) {
+    const clean = (word || '').replace(/[^\p{L}-]/gu, '').trim();
+    if (!clean) return;
+    dictLoading = true;
+    dictResult = '';
+    try {
+      const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(clean)}`);
+      if (res.ok) {
+        const data = await res.json();
+        const def = data?.[0]?.meanings?.[0]?.definitions?.[0]?.definition;
+        dictResult = def ? `${clean}: ${def}` : `Sem definição encontrada para "${clean}".`;
+      } else {
+        dictResult = `Sem definição encontrada para "${clean}".`;
+      }
+    } catch {
+      dictResult = 'Dicionário indisponível offline.';
+    } finally {
+      dictLoading = false;
+    }
+  }
+
   function applyTypography() {
     if (!rendition) return;
     const t = THEMES[readerTheme] || THEMES.dark;
@@ -348,8 +415,23 @@
         if (cfiRange && selText.length > 0) {
           pendingSelection = { cfiRange, text: selText.slice(0, 600) };
           pendingNote = '';
+          dictResult = '';
         }
       } catch {}
+    });
+
+    rendition.on('touchstart', (e) => {
+      touchStartX = e?.changedTouches?.[0]?.screenX || 0;
+    });
+
+    rendition.on('touchend', (e) => {
+      if (!touchStartX || flowMode !== 'paginated') return;
+      const dx = (e?.changedTouches?.[0]?.screenX || 0) - touchStartX;
+      touchStartX = 0;
+      if (Math.abs(dx) > 50) {
+        if (dx < 0) nextPage();
+        else prevPage();
+      }
     });
 
     rendition.on('relocated', (location) => {
@@ -528,6 +610,7 @@
   });
 
   onDestroy(() => {
+    stopTTS();
     window.removeEventListener('keydown', handleKeydown);
     clearTimeout(saveTimer);
     if (rendition) {
@@ -563,6 +646,10 @@
     </div>
 
     <div class="bar-right">
+      <button type="button" class="icon-btn" class:active={ttsPlaying} on:click={toggleTTS} title={ttsPlaying ? 'Parar leitura em voz alta' : 'Ouvir página (TTS)'}>
+        <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+        <span class="btn-label">{ttsPlaying ? 'Parar' : 'Ouvir'}</span>
+      </button>
       <button type="button" class="icon-btn" class:active={offlineCached} disabled={offlineBusy} on:click={onToggleOffline} title={offlineCached ? 'Disponível offline (clicar para remover)' : 'Guardar para leitura offline'}>
         <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
         <span class="btn-label">{offlineCached ? 'Offline ✓' : 'Offline'}</span>
@@ -770,12 +857,20 @@
     {#if pendingSelection}
       <div class="selection-bar">
         <div class="sel-quote">"{pendingSelection.text.slice(0, 90)}{pendingSelection.text.length > 90 ? '...' : ''}"</div>
+        {#if dictResult}
+          <div style="font-size:12px; color:var(--ui-accent); line-height:1.4;">{dictResult}</div>
+        {/if}
         <input type="text" class="sel-note-input" bind:value={pendingNote} placeholder="Nota opcional..." />
         <div class="sel-actions">
           {#each Object.entries(HL_COLORS) as [cname, hex]}
             <button type="button" class="swatch-btn" style="background:{hex};" on:click={() => saveHighlight(cname)} title={`Sublinhar (${cname})`}></button>
           {/each}
-          <button type="button" class="sel-cancel" on:click={() => { pendingSelection = null; pendingNote = ''; }}>Cancelar</button>
+          {#if pendingSelection.text.split(/\s+/).length <= 2}
+            <button type="button" class="sel-cancel" on:click={() => lookupWord(pendingSelection.text)} disabled={dictLoading}>
+              {dictLoading ? '...' : 'Definir'}
+            </button>
+          {/if}
+          <button type="button" class="sel-cancel" on:click={() => { pendingSelection = null; pendingNote = ''; dictResult = ''; }}>Cancelar</button>
         </div>
       </div>
     {/if}

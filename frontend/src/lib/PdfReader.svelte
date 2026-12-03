@@ -26,6 +26,8 @@
   let fitMode = savedPrefs.fitMode || 'fit-width';     // 'fit-width' | 'fit-page' | 'manual'
   let zoomScale = savedPrefs.zoomScale || 1.2;
   let twoPage = !!savedPrefs.twoPage;
+  let continuousScroll = !!savedPrefs.continuousScroll;
+  let touchStartX = 0;
 
   let pdfDoc = null;
   let totalPages = 0;
@@ -67,6 +69,7 @@
         fitMode,
         zoomScale,
         twoPage,
+        continuousScroll,
       }));
     } catch {}
   }
@@ -293,9 +296,55 @@
   }
 
   function toggleTwoPage() {
+    continuousScroll = false;
     twoPage = !twoPage;
     persistPrefs();
     renderCurrentView();
+  }
+
+  function setContinuousScroll(val) {
+    continuousScroll = val;
+    if (val) twoPage = false;
+    persistPrefs();
+    if (!val) renderCurrentView();
+  }
+
+  function lazyFullPage(canvas, params) {
+    let lastScale = 0;
+    const renderIfVisible = async (scaleVal) => {
+      if (!pdfDoc || lastScale === scaleVal) return;
+      lastScale = scaleVal;
+      try {
+        const page = await pdfDoc.getPage(params.pageNum);
+        const vp = page.getViewport({ scale: scaleVal });
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(vp.width * dpr);
+        canvas.height = Math.floor(vp.height * dpr);
+        canvas.style.width = `${Math.floor(vp.width)}px`;
+        canvas.style.height = `${Math.floor(vp.height)}px`;
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      } catch {}
+    };
+    const observer = new IntersectionObserver((entries) => {
+      if (entries[0]?.isIntersecting) {
+        currentPage = params.pageNum;
+        pageInput = String(params.pageNum);
+        saveServerPage(params.pageNum);
+        renderIfVisible(params.scale);
+      }
+    }, { rootMargin: '300px 0px', threshold: 0.15 });
+    observer.observe(canvas);
+    return {
+      update(newParams) {
+        params = newParams;
+        if (lastScale !== 0 && lastScale !== newParams.scale) {
+          renderIfVisible(newParams.scale);
+        }
+      },
+      destroy() { observer.disconnect(); }
+    };
   }
 
   function setVisualMode(mode) {
@@ -610,15 +659,29 @@
       <div class="setting-group">
         <div class="setting-label">Disposição</div>
         <div class="stepper-row">
-          <button type="button" class:active={!twoPage} on:click={() => { if (twoPage) toggleTwoPage(); }}>1 Página</button>
-          <button type="button" class:active={twoPage} on:click={() => { if (!twoPage) toggleTwoPage(); }}>2 Páginas (Livro)</button>
+          <button type="button" class:active={!twoPage && !continuousScroll} on:click={() => { setContinuousScroll(false); if (twoPage) toggleTwoPage(); }}>1 Página</button>
+          <button type="button" class:active={twoPage && !continuousScroll} on:click={() => { if (!twoPage) toggleTwoPage(); }}>2 Páginas</button>
+          <button type="button" class:active={continuousScroll} on:click={() => setContinuousScroll(true)}>Contínuo</button>
         </div>
       </div>
     </div>
   {/if}
 
   <!-- Canvas Stage -->
-  <main class="pdf-stage" bind:this={stageEl}>
+  <main
+    class="pdf-stage"
+    bind:this={stageEl}
+    on:touchstart={(e) => { touchStartX = e?.changedTouches?.[0]?.screenX || 0; }}
+    on:touchend={(e) => {
+      if (!touchStartX || continuousScroll) return;
+      const dx = (e?.changedTouches?.[0]?.screenX || 0) - touchStartX;
+      touchStartX = 0;
+      if (Math.abs(dx) > 55) {
+        if (dx < 0) nextPage();
+        else prevPage();
+      }
+    }}
+  >
     {#if loading}
       <div class="center-state">
         <div class="spinner"></div>
@@ -631,6 +694,14 @@
           <a href={`/download/${bookId}/pdf`} class="fallback-btn" download>Descarregar PDF</a>
           <a href={`/read/${bookId}/pdf?classic=1`} class="fallback-btn">Abrir no Browser</a>
         </div>
+      </div>
+    {:else if continuousScroll}
+      <div class="canvas-continuous" class:visual-dark={visualMode === 'dark'} class:visual-sepia={visualMode === 'sepia'}>
+        {#each Array.from({ length: totalPages }, (_, i) => i + 1) as p (p)}
+          <div class="page-wrap">
+            <canvas class="pdf-canvas" use:lazyFullPage={{ pageNum: p, scale: zoomScale }}></canvas>
+          </div>
+        {/each}
       </div>
     {:else}
       <div class="canvas-spread" class:visual-dark={visualMode === 'dark'} class:visual-sepia={visualMode === 'sepia'}>
@@ -801,6 +872,22 @@
     align-items: flex-start;
     justify-content: center;
     margin: auto 0;
+  }
+
+  .canvas-continuous {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    align-items: center;
+    margin: 0 auto;
+  }
+
+  .canvas-continuous.visual-dark .pdf-canvas {
+    filter: invert(0.91) hue-rotate(180deg) contrast(0.95);
+  }
+
+  .canvas-continuous.visual-sepia .pdf-canvas {
+    filter: sepia(0.38) brightness(0.94) contrast(0.97);
   }
 
   .pdf-canvas {
