@@ -1,6 +1,7 @@
 <script>
   // @ts-nocheck
   import { onMount, onDestroy } from 'svelte';
+  import { toast } from './toast.js';
 
   // Sub-abas: 'search' | 'settings'
   let activeSubTab = 'search';
@@ -69,9 +70,12 @@
             const k = `${job.source}:${job.book_id}`;
             if (job.status === 'completed') {
               downloadingMap = { ...downloadingMap, [k]: 'done' };
+              toast.success(`✓ "${job.title}" descarregado para ingestão!`);
+              fetchZLibQuota();
             } else if (job.status === 'failed') {
               downloadingMap = { ...downloadingMap, [k]: 'error' };
               downloadErrorMap = { ...downloadErrorMap, [k]: job.error || 'Falhou' };
+              toast.error(`Erro ao descarregar "${job.title}": ${job.error || 'Falhou'}`);
             }
           }
         } catch (_) {}
@@ -92,6 +96,29 @@
         queueJobs = data.jobs || [];
       }
     } catch (_) {}
+  }
+
+  async function addToWishlist(title, author = '', format = 'EPUB') {
+    if (!title || !title.trim()) return;
+    try {
+      const res = await fetch('/api/wishlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: title.trim(),
+          author: (author || '').trim(),
+          preferred_format: (format || 'EPUB').toUpperCase()
+        })
+      });
+      if (res.ok) {
+        toast.success(`✓ "${title}" adicionado à Lista de Desejos!`);
+      } else {
+        const d = await res.json().catch(() => ({}));
+        toast.error(d.error || 'Autenticação necessária para usar a Lista de Desejos.');
+      }
+    } catch (_) {
+      toast.error('Erro de rede ao adicionar à Lista de Desejos.');
+    }
   }
 
   async function fetchZLibQuota() {
@@ -319,14 +346,19 @@
           <line x1="2" y1="12" x2="22" y2="12"></line>
           <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
         </svg>
-        Calibre-Web Automated Book Sources
+        Fontes de Livros &amp; Aquisição
       </h1>
       <p class="cwa-page-subtitle">
-        Federated multi-source search and direct automated acquisition from Anna's Archive, Z-Library, Open Library &amp; Project Gutenberg.
+        Pesquisa federada e download automático via Z-Library, Anna's Archive e Project Gutenberg.
       </p>
     </div>
-    <div>
-      <span class="cwa-badge cwa-badge-info">CWA Ingestion Engine</span>
+    <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+      {#if zlibQuota && zlibQuota.configured}
+        <span class="cwa-badge cwa-badge-info" title="Downloads restantes hoje no Z-Library">
+          Z-Library: {zlibQuota.downloads_left}/{zlibQuota.downloads_limit} hoje
+        </span>
+      {/if}
+      <span class="cwa-badge cwa-badge-info">Motor de Ingestão CWA</span>
     </div>
   </div>
 
@@ -510,7 +542,15 @@
                     <td>
                       <span class="cwa-mono-cell">{r.size || '—'}</span>
                     </td>
-                    <td style="text-align: right;">
+                    <td style="text-align: right; white-space: nowrap;">
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        style="margin-right: 4px;"
+                        title="Adicionar à Lista de Desejos"
+                        on:click={() => addToWishlist(r.title, r.author, r.format || 'EPUB')}>
+                        ♡
+                      </button>
                       <button 
                         class="btn btn-primary btn-sm"
                         class:btn-success={state === 'done'}
@@ -518,13 +558,13 @@
                         on:click={() => triggerDownload(r)}
                         disabled={state === 'downloading' || state === 'done'}>
                         {#if state === 'downloading'}
-                          <span>Downloading...</span>
+                          <span>A descarregar...</span>
                         {:else if state === 'done'}
-                          <span>✓ Ingested</span>
+                          <span>✓ Ingerido</span>
                         {:else if state === 'error'}
-                          <span>Retry</span>
+                          <span>Tentar de novo</span>
                         {:else}
-                          <span>1-Click Ingest</span>
+                          <span>Descarregar</span>
                         {/if}
                       </button>
                     </td>
@@ -532,44 +572,24 @@
                 {/each}
               </tbody>
             </table>
-            {#if queueJobs.length > 0}
-              <div style="margin-top: 24px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,0.08);">
-                <h3 class="cwa-panel-title" style="font-size: 14px; margin-bottom: 10px;">
-                  Fila de Downloads em Tempo Real ({queueJobs.length})
-                </h3>
-                <div style="display: flex; flex-direction: column; gap: 8px;">
-                  {#each queueJobs.slice(0, 8) as job (job.id)}
-                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: rgba(15, 23, 42, 0.6); border-radius: 8px; border: 1px solid rgba(255,255,255,0.06); font-size: 12px;">
-                      <div>
-                        <strong>{job.title}</strong>
-                        <span style="color: #94a3b8; margin-left: 8px;">[{sourceName(job.source)}]</span>
-                        {#if job.error}
-                          <span style="color: #f87171; margin-left: 8px;">{job.error}</span>
-                        {/if}
-                      </div>
-                      <span class="cwa-badge {job.status === 'completed' ? 'cwa-badge-info' : job.status === 'failed' ? 'cwa-badge-warning' : ''}">
-                        {job.status === 'completed' ? '✓ Concluído' : job.status === 'failed' ? '✗ Erro' : job.status === 'downloading' ? `⏳ ${job.progress}%` : 'Em fila'}
-                      </span>
-                    </div>
-                  {/each}
-                </div>
-              </div>
-            {/if}
           {:else if searched}
             <div style="text-align: center; padding: 48px 20px; color: #94a3b8;">
-              <p style="font-size: 15px; color: #ffffff; margin-bottom: 6px;">No books found</p>
-              <p>No results matched "{query}". Try adjusting keywords or check provider configurations.</p>
+              <p style="font-size: 15px; color: #ffffff; margin-bottom: 6px;">Nenhum livro encontrado</p>
+              <p style="margin-bottom: 16px;">Sem resultados para "{query}". Experimenta ajustar os termos ou adiciona à Lista de Desejos para captura automática.</p>
+              <button type="button" class="btn btn-primary btn-sm" on:click={() => addToWishlist(query, '', selectedFormat === 'all' ? 'EPUB' : selectedFormat)}>
+                + Adicionar "{query}" à Lista de Desejos
+              </button>
             </div>
           {:else}
             <!-- Empty initial state with CWA Operation Cards -->
             <div style="padding: 10px 0;">
               <p style="color: #94a3b8; font-size: 13.5px; margin-bottom: 16px;">
-                Enter a title or author above to search across active digital libraries. Selected books are transferred directly into the CWA auto-ingestion folder.
+                Escreve um título, autor ou hash MD5 acima para pesquisar nas fontes ativas. Os livros escolhidos entram automaticamente na pasta de ingestão do CWA.
               </p>
               
               <div class="cwa-quick-providers-overview">
                 {#each sources as s}
-                  <div class="cwa-op-card" style="margin-bottom: 10px; cursor: pointer;" on:click={() => { selectedSource = s.id; }}>
+                  <button type="button" class="cwa-op-card" style="width: 100%; text-align: left; margin-bottom: 10px; cursor: pointer;" on:click={() => { selectedSource = s.id; }}>
                     <div>
                       <div class="op-title">
                         <span class="glyphicon glyphicon-book" style="color: #38bdf8; margin-right: 8px;"></span>
@@ -578,7 +598,31 @@
                       <div class="op-desc">{s.description}</div>
                     </div>
                     <span class="cwa-badge {s.enabled && s.configured ? 'cwa-badge-info' : 'cwa-badge-warning'}">
-                      {s.enabled && s.configured ? 'Active' : 'Setup Required'}
+                      {s.enabled && s.configured ? 'Ativo' : 'Requer Configuração'}
+                    </span>
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/if}
+
+          {#if queueJobs.length > 0}
+            <div style="margin-top: 24px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,0.08);">
+              <h3 class="cwa-panel-title" style="font-size: 14px; margin-bottom: 10px;">
+                Fila de Downloads em Tempo Real ({queueJobs.length})
+              </h3>
+              <div style="display: flex; flex-direction: column; gap: 8px;">
+                {#each queueJobs.slice(0, 8) as job (job.id)}
+                  <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: rgba(15, 23, 42, 0.6); border-radius: 8px; border: 1px solid rgba(255,255,255,0.06); font-size: 12px;">
+                    <div>
+                      <strong>{job.title}</strong>
+                      <span style="color: #94a3b8; margin-left: 8px;">[{sourceName(job.source)}]</span>
+                      {#if job.error}
+                        <span style="color: #f87171; margin-left: 8px;">{job.error}</span>
+                      {/if}
+                    </div>
+                    <span class="cwa-badge {job.status === 'completed' ? 'cwa-badge-info' : job.status === 'failed' ? 'cwa-badge-warning' : ''}">
+                      {job.status === 'completed' ? '✓ Concluído' : job.status === 'failed' ? '✗ Erro' : job.status === 'downloading' ? `⏳ ${job.progress}%` : 'Em fila'}
                     </span>
                   </div>
                 {/each}

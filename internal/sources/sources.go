@@ -254,7 +254,37 @@ func (m *Manager) Search(ctx context.Context, query, onlySource string) SearchRe
 		}(j)
 	}
 	wg.Wait()
-	sort.SliceStable(res.Results, func(i, k int) bool { return res.Results[i].Source < res.Results[k].Source })
+	scoreResult := func(r Result) int {
+		sc := 0
+		fmtLower := strings.ToLower(r.Format)
+		if strings.Contains(fmtLower, "epub") {
+			sc += 10
+		} else if strings.Contains(fmtLower, "azw") || strings.Contains(fmtLower, "mobi") {
+			sc += 6
+		} else if strings.Contains(fmtLower, "pdf") {
+			sc += 3
+		}
+		if r.Cover != "" {
+			sc += 3
+		}
+		if r.Author != "" {
+			sc += 2
+		}
+		if r.Size != "" {
+			sc += 1
+		}
+		if r.Source == "zlibrary" {
+			sc += 2
+		}
+		return sc
+	}
+	sort.SliceStable(res.Results, func(i, k int) bool {
+		si, sk := scoreResult(res.Results[i]), scoreResult(res.Results[k])
+		if si != sk {
+			return si > sk
+		}
+		return res.Results[i].Source < res.Results[k].Source
+	})
 	return res
 }
 
