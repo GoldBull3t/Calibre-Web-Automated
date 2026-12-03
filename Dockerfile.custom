@@ -1,13 +1,14 @@
-# Stage 1: Build do frontend Svelte 5 PWA
-FROM node:22-alpine AS frontend-builder
+# Stage 1: Build do frontend Svelte 5 PWA (nativo no BUILDPLATFORM)
+FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend-builder
 WORKDIR /build/frontend
 COPY frontend/package*.json ./
 RUN npm ci || npm install
 COPY frontend/ ./
 RUN npm run build
 
-# Stage 2: Build do executável estático em Go
-FROM golang:1.27-alpine AS builder
+# Stage 2: Build do executável estático em Go (cross-compile nativo sem QEMU)
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
+ARG TARGETARCH
 WORKDIR /src
 
 COPY go.mod go.sum ./
@@ -15,13 +16,16 @@ RUN go mod download
 
 COPY . .
 COPY --from=frontend-builder /build/internal/spa/dist /src/internal/spa/dist
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /calibre-web-go ./cmd/server
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -ldflags="-s -w" -o /calibre-web-go ./cmd/server
 
 # Stage 3: Runtime minimalista
 FROM alpine:3.20
+ARG TARGETARCH
 
 RUN apk --no-cache add ca-certificates tzdata wget p7zip su-exec \
-    && wget -q -O /usr/local/bin/kepubify https://github.com/pgaskin/kepubify/releases/latest/download/kepubify-linux-64bit \
+    && KEP_ARCH="64bit" \
+    && if [ "$TARGETARCH" = "arm64" ]; then KEP_ARCH="arm64"; fi \
+    && wget -q -O /usr/local/bin/kepubify "https://github.com/pgaskin/kepubify/releases/latest/download/kepubify-linux-${KEP_ARCH}" \
     && chmod +x /usr/local/bin/kepubify \
     && apk del wget
 
@@ -38,8 +42,8 @@ ENV PORT=8083 \
     INGEST_PATH=/ingest \
     QUARANTINE_PATH=/cwa-quarantine \
     STATIC_PATH=/app/cps/static \
-    GOMEMLIMIT=35MiB \
-    GOGC=60
+    GOMEMLIMIT=256MiB \
+    GOGC=100
 
 VOLUME ["/library", "/ingest", "/cwa-quarantine"]
 EXPOSE 8083
