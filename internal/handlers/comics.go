@@ -130,6 +130,10 @@ func (h *Handler) ComicReaderWeb(w http.ResponseWriter, r *http.Request, bookID 
 		http.Error(w, "Sem permissão", http.StatusForbidden)
 		return
 	}
+	if h.spa != nil && h.spa.HasAssets() {
+		h.spa.ServeHTTP(w, r)
+		return
+	}
 	book, err := h.db.GetBookByID(r.Context(), bookID)
 	if err != nil || book == nil {
 		http.NotFound(w, r)

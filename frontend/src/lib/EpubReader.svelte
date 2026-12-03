@@ -82,6 +82,8 @@
   let dictResult = '';
   let dictLoading = false;
   let touchStartX = 0;
+  let autoScroll = false;
+  let autoScrollTimer = null;
   let saveTimer = null;
 
   $: activeTheme = THEMES[readerTheme] || THEMES.dark;
@@ -609,8 +611,27 @@
     }
   });
 
+  function stopAutoScroll() {
+    autoScroll = false;
+    clearInterval(autoScrollTimer);
+    autoScrollTimer = null;
+  }
+
+  function toggleAutoScroll() {
+    if (autoScroll) {
+      stopAutoScroll();
+      return;
+    }
+    autoScroll = true;
+    autoScrollTimer = setInterval(() => {
+      if (!viewerEl) return;
+      viewerEl.scrollBy({ top: 1, behavior: 'auto' });
+    }, 35);
+  }
+
   onDestroy(() => {
     stopTTS();
+    stopAutoScroll();
     window.removeEventListener('keydown', handleKeydown);
     clearTimeout(saveTimer);
     if (rendition) {
@@ -889,6 +910,11 @@
       class="progress-slider"
       title={locationsReady ? 'Arrastar para saltar no livro' : 'A indexar posições...'}
     />
+    {#if flowMode === 'scrolled'}
+      <button type="button" class="icon-btn" class:active={autoScroll} on:click={toggleAutoScroll} style="height:28px; font-size:11px;">
+        {autoScroll ? 'Pausar Scroll' : 'Auto-Scroll'}
+      </button>
+    {/if}
     <span class="loc-hint">{locationsReady ? 'Pronto' : 'A indexar...'}</span>
   </footer>
 </div>

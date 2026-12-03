@@ -30,6 +30,16 @@
     e.stopPropagation();
     window.location.href = `/download/${book.id}/${format.toLowerCase()}`;
   }
+
+  async function onToggleRead(e) {
+    e.stopPropagation();
+    try {
+      const res = await fetch(`/ajax/toggleread/${book.id}`, { method: 'POST' });
+      if (res.ok) {
+        book.read_status = !book.read_status;
+      }
+    } catch {}
+  }
 </script>
 
 <div 
@@ -91,6 +101,10 @@
             <span>{book.formats[0].format}</span>
           </button>
         {/if}
+
+        <button class="btn btn-secondary btn-sm action-btn" on:click={onToggleRead} title={book.read_status ? 'Marcar como não lido' : 'Marcar como lido'}>
+          <span>{book.read_status ? '✓ Lido' : '✓ Marcar Lido'}</span>
+        </button>
       </div>
     {/if}
   </div>

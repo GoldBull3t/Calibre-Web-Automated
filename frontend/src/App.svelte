@@ -143,11 +143,6 @@
     }
     if (!resolvedFmt) resolvedFmt = 'epub';
 
-    if (resolvedFmt === 'cbz' || resolvedFmt === 'cbr') {
-      window.location.href = `/read/${bookId}/${resolvedFmt}`;
-      return;
-    }
-
     if (pushUrl && typeof window !== 'undefined') {
       window.history.pushState({}, '', `/read/${bookId}/${resolvedFmt}`);
     }
@@ -518,6 +513,10 @@
       {#if readerState.format === 'pdf'}
         {#await import('./lib/PdfReader.svelte') then { default: PdfReader }}
           <PdfReader bookId={readerState.bookId} book={readerState.book} onClose={closeReader} />
+        {/await}
+      {:else if readerState.format === 'cbz' || readerState.format === 'cbr'}
+        {#await import('./lib/ComicReader.svelte') then { default: ComicReader }}
+          <ComicReader bookId={readerState.bookId} book={readerState.book} format={readerState.format} onClose={closeReader} />
         {/await}
       {:else}
         {#await import('./lib/EpubReader.svelte') then { default: EpubReader }}
