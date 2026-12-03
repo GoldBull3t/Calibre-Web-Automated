@@ -125,7 +125,7 @@
       {/if}
 
       {#if currentUser && currentUser.authenticated}
-        <a href="/me" class="cwa-btn-icon user-btn" title="Perfil ({currentUser.name})">
+        <a href="/me" class="cwa-btn-icon user-btn" class:active={activeTab === 'profile'} on:click|preventDefault={() => setTab('profile')} title="Perfil ({currentUser.name})">
           <svg viewBox="0 0 24 24" width="15" height="15"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
           <span class="user-name hidden-sm">{currentUser.name}</span>
         </a>

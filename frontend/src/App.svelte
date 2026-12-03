@@ -8,12 +8,13 @@
   import ShelvesView from './lib/ShelvesView.svelte';
   import AcquireView from './lib/AcquireView.svelte';
   import SystemView from './lib/SystemView.svelte';
+  import ProfileView from './lib/ProfileView.svelte';
   import EpubReader from './lib/EpubReader.svelte';
   import PdfReader from './lib/PdfReader.svelte';
   import Toast from './lib/Toast.svelte';
   import { toast } from './lib/toast.js';
   
-  const VALID_TABS = ['library', 'browse', 'shelves', 'acquire', 'system', 'fts', 'mam', 'sources', 'wishlist', 'duplicates', 'cwa_settings', 'plugins', 'stats'];
+  const VALID_TABS = ['library', 'browse', 'shelves', 'acquire', 'system', 'profile', 'fts', 'mam', 'sources', 'wishlist', 'duplicates', 'cwa_settings', 'plugins', 'stats'];
 
   const ACQUIRE_TABS = ['sources', 'wishlist', 'mam'];
   const SYSTEM_TABS = ['cwa_settings', 'fts', 'duplicates', 'plugins', 'stats'];
@@ -105,6 +106,11 @@
 
   function syncReaderFromPath() {
     if (typeof window === 'undefined') return;
+    if (window.location.pathname === '/me') {
+      activeTab = 'profile';
+      readerState = null;
+      return;
+    }
     const m = window.location.pathname.match(/^\/read\/(\d+)(?:\/([a-zA-Z0-9]+))?/);
     if (m) {
       openReader(Number(m[1]), (m[2] || '').toLowerCase(), null, false);
@@ -462,6 +468,8 @@
       <AcquireView {mamStatus} bind:subTab={acquireSubTab} />
     {:else if activeTab === 'system'}
       <SystemView bind:subTab={systemSubTab} on:selectBook={handleSelectBook} />
+    {:else if activeTab === 'profile'}
+      <ProfileView {currentUser} on:openSystem={() => { activeTab = 'system'; window.location.hash = '#/system'; }} />
     {/if}
   </main>
 

@@ -578,11 +578,15 @@ func (h *Handler) APICurrentUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"authenticated": true,
-		"id":            u.ID,
-		"name":          u.Name,
-		"email":         u.Email,
-		"role":          u.Role,
-		"is_admin":      u.IsAdmin || auth.HasPermission(u, auth.RoleAdmin),
+		"authenticated":    true,
+		"id":               u.ID,
+		"name":             u.Name,
+		"email":            u.Email,
+		"kindle_mail":      u.KindleMail,
+		"locale":           u.Locale,
+		"default_language": u.DefaultLanguage,
+		"downloads":        u.Downloads,
+		"role":             u.Role,
+		"is_admin":         u.IsAdmin || auth.HasPermission(u, auth.RoleAdmin),
 	})
 }

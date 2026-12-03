@@ -144,6 +144,11 @@ func (h *Handler) Profile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.URL.Query().Get("classic") != "1" && h.spa != nil && h.spa.HasAssets() {
+		h.spa.ServeHTTP(w, r)
+		return
+	}
+
 	h.Admin(w, r)
 }
 
