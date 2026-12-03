@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,32 +12,74 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 )
 
 const userAgent = "Mozilla/5.0 (compatible; CalibreWebGo/1.0)"
 
 func doReq(ctx context.Context, c *http.Client, method, u string, body io.Reader, hdr map[string]string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, method, u, body)
-	if err != nil {
-		return nil, err
+	var bodyBytes []byte
+	if body != nil {
+		var err error
+		bodyBytes, err = io.ReadAll(body)
+		if err != nil {
+			return nil, err
+		}
 	}
-	req.Header.Set("User-Agent", userAgent)
-	for k, v := range hdr {
-		req.Header.Set(k, v)
+
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(400 * time.Millisecond):
+			}
+		}
+		var rBody io.Reader
+		if bodyBytes != nil {
+			rBody = bytes.NewReader(bodyBytes)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, u, rBody)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("User-Agent", userAgent)
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		resp, err := c.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		b, readErr := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+		resp.Body.Close()
+		if readErr != nil {
+			lastErr = readErr
+			continue
+		}
+		if resp.StatusCode >= 500 && resp.StatusCode < 600 {
+			lastErr = fmt.Errorf("HTTP %d", resp.StatusCode)
+			continue
+		}
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		}
+		return b, nil
 	}
-	resp, err := c.Do(req)
-	if err != nil {
-		return nil, err
+	return nil, lastErr
+}
+
+func splitMirrors(raw string) []string {
+	var out []string
+	for _, p := range strings.Split(raw, ",") {
+		p = strings.TrimRight(strings.TrimSpace(p), "/")
+		if p != "" {
+			out = append(out, p)
+		}
 	}
-	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	return b, nil
+	return out
 }
 
 func getJSON(ctx context.Context, c *http.Client, u string, hdr map[string]string, out any) error {
@@ -88,7 +131,7 @@ func (openLibrary) Search(ctx context.Context, c *http.Client, _ map[string]stri
 		if d.EbookAccess != "public" || len(d.IA) == 0 {
 			continue
 		}
-		res := Result{Source: "openlibrary", ID: d.IA[0], Title: d.Title, Author: first(d.Authors)}
+		res := Result{Source: "openlibrary", ID: d.IA[0], Title: d.Title, Author: first(d.Authors), Format: "EPUB / PDF"}
 		if d.Year > 0 {
 			res.Year = fmt.Sprint(d.Year)
 		}
@@ -117,7 +160,11 @@ func (openLibrary) Resolve(ctx context.Context, c *http.Client, _ map[string]str
 	}
 	for _, want := range []string{".epub", ".pdf", ".mobi", ".azw3"} {
 		for _, f := range m.Files {
-			if strings.HasSuffix(strings.ToLower(f.Name), want) {
+			lower := strings.ToLower(f.Name)
+			if strings.Contains(lower, "_encrypted") || strings.Contains(lower, "daisy") {
+				continue
+			}
+			if strings.HasSuffix(lower, want) {
 				return &Download{
 					URL:      "https://archive.org/download/" + id + "/" + url.PathEscape(f.Name),
 					Filename: f.Name,
@@ -227,9 +274,11 @@ func (annasArchive) Configured(cfg map[string]string) bool {
 var md5InText = regexp.MustCompile(`(?i)\b([0-9a-f]{32})\b`)
 
 var (
-	annaLink = regexp.MustCompile(`(?s)<a[^>]*href="/md5/([0-9a-f]{32})"[^>]*>(.*?)</a>`)
-	htmlTag  = regexp.MustCompile(`(?s)<[^>]*>`)
-	md5Re    = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	annaLink    = regexp.MustCompile(`(?s)<a[^>]*href="/md5/([0-9a-f]{32})"[^>]*>(.*?)</a>`)
+	annaFmtRe   = regexp.MustCompile(`(?i)\b(epub|pdf|mobi|azw3|cbz|cbr|fb2)\b`)
+	annaSizeRe  = regexp.MustCompile(`(?i)\b(\d+(?:\.\d+)?\s*(?:KB|MB|GB))\b`)
+	htmlTag     = regexp.MustCompile(`(?s)<[^>]*>`)
+	md5Re       = regexp.MustCompile(`^[0-9a-f]{32}$`)
 )
 
 func (annasArchive) Search(ctx context.Context, c *http.Client, cfg map[string]string, q string) ([]Result, error) {
@@ -238,23 +287,42 @@ func (annasArchive) Search(ctx context.Context, c *http.Client, cfg map[string]s
 		md5 := strings.ToLower(m[1])
 		return []Result{{Source: "annas", ID: md5, Title: "Ficheiro MD5 " + md5}}, nil
 	}
-	base := strings.TrimRight(cfg["base_url"], "/")
-	b, err := doReq(ctx, c, http.MethodGet, base+"/search?q="+url.QueryEscape(q), nil, nil)
-	if err != nil {
-		return nil, err
+	mirrors := splitMirrors(cfg["base_url"])
+	if len(mirrors) == 0 {
+		return nil, errors.New("base_url do Anna's Archive não configurado")
+	}
+	var b []byte
+	var lastErr error
+	for _, base := range mirrors {
+		b, lastErr = doReq(ctx, c, http.MethodGet, base+"/search?q="+url.QueryEscape(q), nil, nil)
+		if lastErr == nil {
+			break
+		}
+	}
+	if lastErr != nil {
+		return nil, lastErr
 	}
 	seen := map[string]bool{}
 	var out []Result
 	for _, m := range annaLink.FindAllStringSubmatch(string(b), -1) {
-		if seen[m[1]] {
-			continue
-		}
+		md5 := strings.ToLower(m[1])
 		text := strings.Join(strings.Fields(html.UnescapeString(htmlTag.ReplaceAllString(m[2], " "))), " ")
 		if len(text) < 3 {
 			continue
 		}
-		seen[m[1]] = true
-		out = append(out, Result{Source: "annas", ID: m[1], Title: text})
+		if seen[md5] {
+			continue
+		}
+		seen[md5] = true
+		fmtStr := ""
+		if fm := annaFmtRe.FindStringSubmatch(text); fm != nil {
+			fmtStr = strings.ToUpper(fm[1])
+		}
+		sizeStr := ""
+		if sm := annaSizeRe.FindStringSubmatch(text); sm != nil {
+			sizeStr = strings.ToUpper(sm[1])
+		}
+		out = append(out, Result{Source: "annas", ID: md5, Title: text, Format: fmtStr, Size: sizeStr})
 		if len(out) >= 25 {
 			break
 		}
@@ -269,26 +337,35 @@ func (annasArchive) Resolve(ctx context.Context, c *http.Client, cfg map[string]
 	if !md5Re.MatchString(id) {
 		return nil, errors.New("md5 inválido")
 	}
-	var r struct {
-		URL   string `json:"download_url"`
-		Error string `json:"error"`
+	mirrors := splitMirrors(cfg["base_url"])
+	if len(mirrors) == 0 {
+		return nil, errors.New("base_url do Anna's Archive não configurado")
 	}
-	base := strings.TrimRight(cfg["base_url"], "/")
-	u := base + "/dyn/api/fast_download.json?md5=" + id + "&key=" + url.QueryEscape(cfg["api_key"])
-	b, err := doReq(ctx, c, http.MethodGet, u, nil, nil)
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(b, &r); err != nil {
-		return nil, err
-	}
-	if r.URL == "" {
-		if r.Error == "" {
-			r.Error = "resposta sem download_url"
+	var lastErr error
+	for _, base := range mirrors {
+		var r struct {
+			URL   string `json:"download_url"`
+			Error string `json:"error"`
 		}
-		return nil, errors.New("Anna's Archive: " + r.Error)
+		u := base + "/dyn/api/fast_download.json?md5=" + id + "&key=" + url.QueryEscape(cfg["api_key"])
+		b, err := doReq(ctx, c, http.MethodGet, u, nil, nil)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if err := json.Unmarshal(b, &r); err != nil {
+			lastErr = err
+			continue
+		}
+		if r.URL == "" {
+			if r.Error == "" {
+				r.Error = "resposta sem download_url"
+			}
+			return nil, errors.New("Anna's Archive: " + r.Error)
+		}
+		return &Download{URL: r.URL, Filename: id}, nil
 	}
-	return &Download{URL: r.URL, Filename: id}, nil
+	return nil, lastErr
 }
 
 func (annasArchive) Test(ctx context.Context, c *http.Client, cfg map[string]string) error {
@@ -344,15 +421,30 @@ func zHeaders(cfg map[string]string) map[string]string {
 }
 
 func (zLibrary) Search(ctx context.Context, c *http.Client, cfg map[string]string, q string) ([]Result, error) {
+	mirrors := splitMirrors(cfg["base_url"])
+	if len(mirrors) == 0 {
+		return nil, errors.New("base_url do Z-Library não configurado")
+	}
 	form := url.Values{"message": {q}, "limit": {"25"}}
 	h := zHeaders(cfg)
 	h["Content-Type"] = "application/x-www-form-urlencoded"
-	b, err := doReq(ctx, c, http.MethodPost, cfg["base_url"]+"/eapi/book/search", strings.NewReader(form.Encode()), h)
-	if err != nil {
-		return nil, err
+
+	var b []byte
+	var lastErr error
+	for _, base := range mirrors {
+		b, lastErr = doReq(ctx, c, http.MethodPost, base+"/eapi/book/search", strings.NewReader(form.Encode()), h)
+		if lastErr == nil {
+			break
+		}
+	}
+	if lastErr != nil {
+		return nil, lastErr
 	}
 	var r struct {
-		Books []struct {
+		Success int    `json:"success"`
+		Error   string `json:"error"`
+		Message string `json:"message"`
+		Books   []struct {
 			ID     json.Number `json:"id"`
 			Hash   string      `json:"hash"`
 			Title  string      `json:"title"`
@@ -366,6 +458,13 @@ func (zLibrary) Search(ctx context.Context, c *http.Client, cfg map[string]strin
 	if err := json.Unmarshal(b, &r); err != nil {
 		return nil, err
 	}
+	if r.Error != "" || r.Message != "" {
+		msg := r.Error
+		if msg == "" {
+			msg = r.Message
+		}
+		return nil, errors.New("Z-Library: " + msg)
+	}
 	var out []Result
 	for _, bk := range r.Books {
 		out = append(out, Result{
@@ -376,33 +475,43 @@ func (zLibrary) Search(ctx context.Context, c *http.Client, cfg map[string]strin
 	return out, nil
 }
 
-var zID = regexp.MustCompile(`^\d+/[0-9a-f]+$`)
+var zID = regexp.MustCompile(`^\d+/[0-9a-zA-Z_-]+$`)
 
 func (zLibrary) Resolve(ctx context.Context, c *http.Client, cfg map[string]string, id string) (*Download, error) {
 	if !zID.MatchString(id) {
 		return nil, errors.New("identificador inválido")
 	}
-	var r struct {
-		File struct {
-			Link string `json:"downloadLink"`
-			Ext  string `json:"extension"`
-		} `json:"file"`
+	mirrors := splitMirrors(cfg["base_url"])
+	if len(mirrors) == 0 {
+		return nil, errors.New("base_url do Z-Library não configurado")
 	}
-	b, err := doReq(ctx, c, http.MethodGet, cfg["base_url"]+"/eapi/book/"+id+"/file", nil, zHeaders(cfg))
-	if err != nil {
-		return nil, err
+	var lastErr error
+	for _, base := range mirrors {
+		var r struct {
+			File struct {
+				Link string `json:"downloadLink"`
+				Ext  string `json:"extension"`
+			} `json:"file"`
+		}
+		b, err := doReq(ctx, c, http.MethodGet, base+"/eapi/book/"+id+"/file", nil, zHeaders(cfg))
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if err := json.Unmarshal(b, &r); err != nil {
+			lastErr = err
+			continue
+		}
+		if r.File.Link == "" {
+			return nil, errors.New("Z-Library: sem link de download (limite diário atingido ou credenciais inválidas)")
+		}
+		name := strings.ReplaceAll(id, "/", "_")
+		if r.File.Ext != "" {
+			name += "." + r.File.Ext
+		}
+		return &Download{URL: r.File.Link, Filename: name, Header: http.Header{"Cookie": {zHeaders(cfg)["Cookie"]}}}, nil
 	}
-	if err := json.Unmarshal(b, &r); err != nil {
-		return nil, err
-	}
-	if r.File.Link == "" {
-		return nil, errors.New("Z-Library: sem link de download (limite diário atingido ou credenciais inválidas)")
-	}
-	name := strings.ReplaceAll(id, "/", "_")
-	if r.File.Ext != "" {
-		name += "." + r.File.Ext
-	}
-	return &Download{URL: r.File.Link, Filename: name, Header: http.Header{"Cookie": {zHeaders(cfg)["Cookie"]}}}, nil
+	return nil, lastErr
 }
 
 func (zLibrary) Test(ctx context.Context, c *http.Client, cfg map[string]string) error {

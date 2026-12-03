@@ -8,42 +8,6 @@ import (
 	"testing"
 )
 
-func TestParseAtomFeedAndTorznab(t *testing.T) {
-	atomXML := `<?xml version="1.0" encoding="utf-8"?>
-<feed xmlns="http://www.w3.org/2005/Atom">
-  <entry>
-    <id>urn:se:1</id>
-    <title>Frankenstein</title>
-    <author><name>Mary Shelley</name></author>
-    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/ebooks/frankenstein.epub"/>
-    <link rel="http://opds-spec.org/image/thumbnail" href="/images/frankenstein.jpg"/>
-  </entry>
-</feed>`
-
-	res, err := parseAtomFeedResults("standardebooks", "https://standardebooks.org", []byte(atomXML), 10)
-	if err != nil || len(res) != 1 {
-		t.Fatalf("esperado 1 resultado Atom, obteve %d (err=%v)", len(res), err)
-	}
-	if res[0].Title != "Frankenstein" || res[0].Author != "Mary Shelley" || res[0].ID != "https://standardebooks.org/ebooks/frankenstein.epub" {
-		t.Fatalf("resultado inesperado: %+v", res[0])
-	}
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/xml")
-		_, _ = w.Write([]byte(`<rss><channel><item>
-			<title>Dune EPUB</title>
-			<enclosure url="https://indexer.local/dl/1.torrent" length="2048000" type="application/x-bittorrent"/>
-		</item></channel></rss>`))
-	}))
-	defer srv.Close()
-
-	tz := torznab{}
-	tRes, err := tz.Search(context.Background(), srv.Client(), map[string]string{"base_url": srv.URL, "api_key": "k"}, "Dune")
-	if err != nil || len(tRes) != 1 || tRes[0].Format != "EPUB" {
-		t.Fatalf("Torznab search inesperado: %+v (err=%v)", tRes, err)
-	}
-}
-
 func TestZLibraryLoginAndQuotaMock(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -63,5 +27,38 @@ func TestZLibraryLoginAndQuotaMock(t *testing.T) {
 	q, err := mgr.GetZLibraryQuota(context.Background())
 	if err != nil || !q.Configured || q.DownloadsLeft != 7 {
 		t.Fatalf("GetZLibraryQuota inesperado: %+v (err=%v)", q, err)
+	}
+}
+
+func TestZLibraryTrailingSlashAndAnnasFormatExtraction(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/eapi/book/search":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"success":1,"books":[{"id":10,"hash":"AbCd1234","title":"Test Book","author":"Author","extension":"epub","filesizeString":"1.5 MB"}]}`))
+		case "/eapi/book/10/AbCd1234/file":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"file":{"downloadLink":"https://cdn.example/book.epub","extension":"epub"}}`))
+		case "/search":
+			_, _ = w.Write([]byte(`<a href="/md5/0123456789abcdef0123456789abcdef">Foundation Isaac Asimov EPUB 2.4MB</a>`))
+		}
+	}))
+	defer srv.Close()
+
+	z := zLibrary{}
+	zCfg := map[string]string{"base_url": srv.URL + "///", "user_id": "1", "user_key": "k"}
+	zRes, err := z.Search(context.Background(), srv.Client(), zCfg, "test")
+	if err != nil || len(zRes) != 1 || zRes[0].ID != "10/AbCd1234" {
+		t.Fatalf("ZLibrary search falhou: %+v (err=%v)", zRes, err)
+	}
+	if dl, err := z.Resolve(context.Background(), srv.Client(), zCfg, "10/AbCd1234"); err != nil || dl.URL == "" {
+		t.Fatalf("ZLibrary resolve com hash alfanumérico falhou: %+v (err=%v)", dl, err)
+	}
+
+	a := annasArchive{}
+	aCfg := map[string]string{"base_url": "http://127.0.0.1:1," + srv.URL + "/", "api_key": "k"}
+	aRes, err := a.Search(context.Background(), srv.Client(), aCfg, "foundation")
+	if err != nil || len(aRes) != 1 || aRes[0].Format != "EPUB" || aRes[0].Size != "2.4MB" {
+		t.Fatalf("Annas fallback/extraction falhou: %+v (err=%v)", aRes, err)
 	}
 }

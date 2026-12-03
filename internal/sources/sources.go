@@ -91,7 +91,7 @@ func NewManager(configPath string) *Manager {
 		cfg:       map[string]map[string]string{},
 		client:    &http.Client{Timeout: 60 * time.Second},
 	}
-	for _, p := range []Provider{openLibrary{}, gutenberg{}, standardEbooks{}, annasArchive{}, zLibrary{}, opdsCatalog{}, torznab{}} {
+	for _, p := range []Provider{zLibrary{}, annasArchive{}, gutenberg{}} {
 		m.providers[p.ID()] = p
 	}
 	if b, err := os.ReadFile(configPath); err == nil {

@@ -19,7 +19,6 @@ func TestLiveFreeSources(t *testing.T) {
 	m := NewManager(filepath.Join(t.TempDir(), "cfg.json"))
 	for _, tc := range []struct{ src, q string }{
 		{"gutenberg", "pride and prejudice"},
-		{"openlibrary", "pride and prejudice"},
 	} {
 		res := m.Search(context.Background(), tc.q, tc.src)
 		if e := res.Errors[tc.src]; e != "" {
