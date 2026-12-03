@@ -34,6 +34,17 @@
     try { localStorage.setItem('cwa_grid_mode', mode); } catch {}
   }
 
+  async function quickToggleRead(book) {
+    try {
+      const res = await fetch(`/ajax/toggleread/${book.id}`, { method: 'POST' });
+      if (res.ok) {
+        book.read_status = !book.read_status;
+        books = [...books];
+        dispatch('refresh');
+      }
+    } catch {}
+  }
+
   $: totalPages = Math.ceil(totalBooks / pageSize) || 1;
 
   function onSortChange(e) {
@@ -146,6 +157,20 @@
       </div>
     </section>
   {/if}
+
+  <!-- Editorial Library Header & Breadcrumb -->
+  <div class="lib-header">
+    {#if currentFilterTitle}
+      <div class="lib-breadcrumb">
+        <button type="button" class="crumb-back" on:click={() => dispatch('clearCustomFilter')}>← Biblioteca</button>
+        <span class="crumb-sep">/</span>
+        <h1 class="editorial-title">{currentFilterTitle}</h1>
+      </div>
+    {:else}
+      <h1 class="editorial-title">Biblioteca</h1>
+    {/if}
+    <span class="lib-count">{totalBooks} {totalBooks === 1 ? 'livro' : 'livros'}</span>
+  </div>
 
   <!-- Controls Bar -->
   <div class="controls-bar glass">
@@ -266,11 +291,15 @@
                   {/if}
                 </td>
                 <td>
-                  {#if book.read_status}
-                    <span class="badge badge-success">Lido</span>
-                  {:else}
-                    <span class="badge badge-warning">Por ler</span>
-                  {/if}
+                  <button
+                    type="button"
+                    class="badge {book.read_status ? 'badge-success' : 'badge-warning'}"
+                    style="cursor:pointer;"
+                    on:click|stopPropagation={() => quickToggleRead(book)}
+                    title="Alternar estado Lido / Por ler"
+                  >
+                    {book.read_status ? 'Lido' : 'Por ler'}
+                  </button>
                 </td>
                 <td on:click|stopPropagation>
                   <button type="button" class="btn btn-primary btn-sm" style="height:28px !important; padding:0 10px !important; font-size:12px !important;" on:click={() => dispatch('readBook', { bookId: book.id, book })}>Ler</button>
@@ -360,6 +389,47 @@
     flex-direction: column;
     gap: 18px;
     position: relative;
+  }
+
+  .lib-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .lib-header h1 {
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+
+  .lib-count {
+    font-size: 13px;
+    color: var(--text-muted);
+    font-weight: 500;
+  }
+
+  .lib-breadcrumb {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .crumb-back {
+    background: transparent;
+    border: none;
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 0;
+  }
+
+  .crumb-sep {
+    color: var(--text-muted);
   }
 
   .continue-section { margin-bottom: 4px; }
