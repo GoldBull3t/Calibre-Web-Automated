@@ -3,6 +3,14 @@
   import { onMount, onDestroy } from 'svelte';
   import ePub from 'epubjs';
   import { toast } from './toast.js';
+  import { isBookCachedOffline, toggleBookOfflineCache } from './offlineBooks.js';
+
+  const HL_COLORS = {
+    yellow: '#facc15',
+    green:  '#4ade80',
+    blue:   '#38bdf8',
+    pink:   '#f472b6',
+  };
 
   export let bookId;
   export let book = null;
@@ -63,6 +71,12 @@
   let searchResults = [];
 
   let userBookmarks = [];
+  let annotations = [];
+  let pendingSelection = null; // { cfiRange, text }
+  let pendingNote = '';
+  let offlineCached = false;
+  let offlineBusy = false;
+  let markedReadPrompted = false;
   let saveTimer = null;
 
   $: activeTheme = THEMES[readerTheme] || THEMES.dark;
@@ -120,6 +134,98 @@
   function removeBookmark(cfi) {
     userBookmarks = userBookmarks.filter(b => b.cfi !== cfi);
     saveLocalBookmarks();
+  }
+
+  async function fetchAnnotations() {
+    try {
+      const res = await fetch(`/api/books/${bookId}/annotations?format=${format}`);
+      if (res.ok) {
+        const data = await res.json();
+        annotations = data.annotations || [];
+        applyAllHighlights();
+      }
+    } catch {}
+  }
+
+  function applyHighlightToRendition(ann) {
+    if (!rendition || !ann?.location) return;
+    try {
+      const fill = HL_COLORS[ann.color] || HL_COLORS.yellow;
+      rendition.annotations.highlight(
+        ann.location,
+        { id: ann.id },
+        () => {
+          sidebarOpen = true;
+          sidebarTab = 'notes';
+        },
+        'cwa-hl',
+        { fill, 'fill-opacity': '0.32', 'mix-blend-mode': 'multiply' }
+      );
+    } catch {}
+  }
+
+  function applyAllHighlights() {
+    if (!rendition) return;
+    for (const ann of annotations) {
+      applyHighlightToRendition(ann);
+    }
+  }
+
+  async function saveHighlight(color = 'yellow') {
+    if (!pendingSelection) return;
+    const { cfiRange, text } = pendingSelection;
+    try {
+      const res = await fetch(`/api/books/${bookId}/annotations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          format,
+          location: cfiRange,
+          text,
+          note: pendingNote.trim(),
+          color,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.annotation) {
+          annotations = [data.annotation, ...annotations];
+          applyHighlightToRendition(data.annotation);
+        }
+        toast.success(pendingNote.trim() ? 'Nota guardada!' : 'Sublinhado guardado!');
+      } else {
+        toast.error('Inicia sessão para guardar sublinhados na nuvem.');
+      }
+    } catch {
+      toast.error('Erro ao guardar anotação.');
+    } finally {
+      pendingSelection = null;
+      pendingNote = '';
+    }
+  }
+
+  async function deleteAnnotation(ann) {
+    try {
+      const res = await fetch(`/api/books/${bookId}/annotations/${ann.id}`, { method: 'DELETE' });
+      if (res.ok) {
+        try { rendition?.annotations.remove(ann.location, 'highlight'); } catch {}
+        annotations = annotations.filter(a => a.id !== ann.id);
+        toast.info('Anotação removida.');
+      }
+    } catch {}
+  }
+
+  async function onToggleOffline() {
+    if (offlineBusy) return;
+    offlineBusy = true;
+    try {
+      offlineCached = await toggleBookOfflineCache(bookId, format);
+      toast.success(offlineCached ? 'Livro guardado para leitura offline!' : 'Removido da cache offline.');
+    } catch (e) {
+      toast.error(e.message || 'Erro ao gerir cache offline.');
+    } finally {
+      offlineBusy = false;
+    }
   }
 
   function applyTypography() {
@@ -233,6 +339,17 @@
     });
 
     applyTypography();
+    applyAllHighlights();
+
+    rendition.on('selected', (cfiRange, contents) => {
+      try {
+        const selText = contents?.window?.getSelection?.()?.toString?.().trim() || '';
+        if (cfiRange && selText.length > 0) {
+          pendingSelection = { cfiRange, text: selText.slice(0, 600) };
+          pendingNote = '';
+        }
+      } catch {}
+    });
 
     rendition.on('relocated', (location) => {
       if (!location?.start) return;
@@ -250,6 +367,12 @@
         }
       } else if (typeof location.start.percentage === 'number') {
         progressPct = Math.round(location.start.percentage * 100);
+      }
+      if (progressPct >= 98 && !markedReadPrompted && book && !book.read_status) {
+        markedReadPrompted = true;
+        fetch(`/ajax/toggleread/${bookId}`, { method: 'POST' })
+          .then(r => { if (r.ok) { book.read_status = true; toast.success('Livro marcado automaticamente como lido!'); } })
+          .catch(() => {});
       }
       saveServerBookmark(currentCfi);
     });
@@ -360,6 +483,8 @@
   onMount(async () => {
     window.addEventListener('keydown', handleKeydown);
     loadLocalBookmarks();
+    isBookCachedOffline(bookId, format).then(v => { offlineCached = v; });
+    fetchAnnotations();
 
     try {
       let initialCfi = '';
@@ -437,6 +562,10 @@
     </div>
 
     <div class="bar-right">
+      <button type="button" class="icon-btn" class:active={offlineCached} disabled={offlineBusy} on:click={onToggleOffline} title={offlineCached ? 'Disponível offline (clicar para remover)' : 'Guardar para leitura offline'}>
+        <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+        <span class="btn-label">{offlineCached ? 'Offline ✓' : 'Offline'}</span>
+      </button>
       <button type="button" class="icon-btn" class:active={userBookmarks.some(b => b.cfi === currentCfi)} on:click={addCurrentBookmark} title="Adicionar/Remover Marcador">
         <svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
       </button>
@@ -454,7 +583,8 @@
     <aside class="reader-drawer">
       <div class="drawer-tabs">
         <button type="button" class:active={sidebarTab === 'toc'} on:click={() => sidebarTab = 'toc'}>Índice</button>
-        <button type="button" class:active={sidebarTab === 'bookmarks'} on:click={() => sidebarTab = 'bookmarks'}>Marcadores ({userBookmarks.length})</button>
+        <button type="button" class:active={sidebarTab === 'notes'} on:click={() => sidebarTab = 'notes'}>Notas ({annotations.length})</button>
+        <button type="button" class:active={sidebarTab === 'bookmarks'} on:click={() => sidebarTab = 'bookmarks'}>Marc. ({userBookmarks.length})</button>
         <button type="button" class:active={sidebarTab === 'search'} on:click={() => sidebarTab = 'search'}>Pesquisa</button>
       </div>
 
@@ -478,6 +608,24 @@
                 </li>
               {/each}
             </ul>
+          {/if}
+        {:else if sidebarTab === 'notes'}
+          {#if annotations.length === 0}
+            <p class="empty-hint">Seleciona qualquer texto no livro para sublinhar ou adicionar uma nota pessoal.</p>
+          {:else}
+            <div class="bm-list">
+              {#each annotations as ann}
+                <div class="bm-card" style="border-left: 4px solid {HL_COLORS[ann.color] || HL_COLORS.yellow};">
+                  <button type="button" class="bm-go" on:click={() => goToCfi(ann.location)}>
+                    <div class="bm-label" style="font-weight:500; font-style:italic;">"{ann.text}"</div>
+                    {#if ann.note}
+                      <div class="bm-meta" style="opacity:0.95; color:var(--ui-accent); margin-top:4px;">{ann.note}</div>
+                    {/if}
+                  </button>
+                  <button type="button" class="bm-del" on:click={() => deleteAnnotation(ann)} title="Remover">×</button>
+                </div>
+              {/each}
+            </div>
           {/if}
         {:else if sidebarTab === 'bookmarks'}
           {#if userBookmarks.length === 0}
@@ -611,6 +759,19 @@
       <button type="button" class="nav-zone nav-next" on:click={nextPage} disabled={atEnd} aria-label="Página seguinte">
         <span>›</span>
       </button>
+    {/if}
+
+    {#if pendingSelection}
+      <div class="selection-bar">
+        <div class="sel-quote">"{pendingSelection.text.slice(0, 90)}{pendingSelection.text.length > 90 ? '...' : ''}"</div>
+        <input type="text" class="sel-note-input" bind:value={pendingNote} placeholder="Nota opcional..." />
+        <div class="sel-actions">
+          {#each Object.entries(HL_COLORS) as [cname, hex]}
+            <button type="button" class="swatch-btn" style="background:{hex};" on:click={() => saveHighlight(cname)} title={`Sublinhar (${cname})`}></button>
+          {/each}
+          <button type="button" class="sel-cancel" on:click={() => { pendingSelection = null; pendingNote = ''; }}>Cancelar</button>
+        </div>
+      </div>
     {/if}
   </main>
 
@@ -1059,6 +1220,54 @@
   }
 
   @keyframes spin { to { transform: rotate(360deg); } }
+
+  .selection-bar {
+    position: absolute;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(420px, calc(100vw - 32px));
+    background: var(--ui-bg);
+    border: 1px solid var(--ui-border);
+    border-radius: 14px;
+    padding: 12px;
+    backdrop-filter: blur(18px);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    z-index: 35;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .sel-quote { font-size: 12px; font-style: italic; opacity: 0.85; }
+  .sel-note-input {
+    background: rgba(128, 128, 128, 0.12);
+    border: 1px solid var(--ui-border);
+    border-radius: 8px;
+    padding: 7px 10px;
+    color: var(--ui-fg);
+    font-size: 12px;
+  }
+  .sel-actions { display: flex; align-items: center; gap: 8px; }
+  .swatch-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.6);
+    cursor: pointer;
+    transition: transform 0.12s;
+  }
+  .swatch-btn:hover { transform: scale(1.15); }
+  .sel-cancel {
+    margin-left: auto;
+    background: transparent;
+    border: 1px solid var(--ui-border);
+    color: var(--ui-fg);
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 12px;
+    cursor: pointer;
+  }
 
   @media (max-width: 640px) {
     .btn-label { display: none; }

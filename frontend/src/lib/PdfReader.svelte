@@ -4,6 +4,7 @@
   import * as pdfjsLib from 'pdfjs-dist';
   import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
   import { toast } from './toast.js';
+  import { isBookCachedOffline, toggleBookOfflineCache } from './offlineBooks.js';
 
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -36,12 +37,21 @@
   let stageEl;
   let canvasLeft;
   let canvasRight;
+  let textLeftEl;
+  let textRightEl;
   let renderSeq = 0;
 
   let sidebarOpen = false;
-  let sidebarTab = 'outline'; // 'outline' | 'pages' | 'search'
+  let sidebarTab = 'outline'; // 'outline' | 'pages' | 'notes' | 'search'
   let settingsOpen = false;
   let outline = [];
+
+  let annotations = [];
+  let pendingSelection = null; // { page, text }
+  let pendingNote = '';
+  let offlineCached = false;
+  let offlineBusy = false;
+  let markedReadPrompted = false;
 
   let searchQuery = '';
   let searching = false;
@@ -113,6 +123,22 @@
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     await page.render({ canvasContext: ctx, viewport }).promise;
+
+    const textEl = canvas === canvasLeft ? textLeftEl : textRightEl;
+    if (textEl && pdfjsLib.TextLayer) {
+      try {
+        textEl.innerHTML = '';
+        textEl.style.width = `${Math.floor(viewport.width)}px`;
+        textEl.style.height = `${Math.floor(viewport.height)}px`;
+        textEl.style.setProperty('--scale-factor', String(scale));
+        const textLayer = new pdfjsLib.TextLayer({
+          textContentSource: page.streamTextContent(),
+          container: textEl,
+          viewport,
+        });
+        await textLayer.render();
+      } catch {}
+    }
   }
 
   async function renderCurrentView() {
@@ -140,7 +166,106 @@
     currentPage = target;
     pageInput = String(target);
     saveServerPage(target);
+    if (totalPages > 1 && target >= totalPages && !markedReadPrompted && book && !book.read_status) {
+      markedReadPrompted = true;
+      fetch(`/ajax/toggleread/${bookId}`, { method: 'POST' })
+        .then(r => { if (r.ok) { book.read_status = true; toast.success('PDF marcado automaticamente como lido!'); } })
+        .catch(() => {});
+    }
     renderCurrentView();
+  }
+
+  function lazyThumb(canvas, pageNum) {
+    let rendered = false;
+    const observer = new IntersectionObserver(async (entries) => {
+      if (rendered || !entries[0]?.isIntersecting || !pdfDoc) return;
+      rendered = true;
+      observer.disconnect();
+      try {
+        const page = await pdfDoc.getPage(pageNum);
+        const vp = page.getViewport({ scale: 0.22 });
+        canvas.width = Math.floor(vp.width);
+        canvas.height = Math.floor(vp.height);
+        const ctx = canvas.getContext('2d');
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      } catch {}
+    }, { threshold: 0.1 });
+    observer.observe(canvas);
+    return {
+      destroy() { observer.disconnect(); }
+    };
+  }
+
+  async function fetchAnnotations() {
+    try {
+      const res = await fetch(`/api/books/${bookId}/annotations?format=pdf`);
+      if (res.ok) {
+        const data = await res.json();
+        annotations = data.annotations || [];
+      }
+    } catch {}
+  }
+
+  function onStageMouseUp() {
+    try {
+      const txt = window.getSelection?.()?.toString?.().trim() || '';
+      if (txt.length > 2) {
+        pendingSelection = { page: currentPage, text: txt.slice(0, 600) };
+        pendingNote = '';
+      }
+    } catch {}
+  }
+
+  async function savePdfNote() {
+    if (!pendingSelection) return;
+    try {
+      const res = await fetch(`/api/books/${bookId}/annotations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          format: 'pdf',
+          location: `page:${pendingSelection.page}`,
+          text: pendingSelection.text,
+          note: pendingNote.trim(),
+          color: 'yellow',
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.annotation) annotations = [data.annotation, ...annotations];
+        toast.success('Nota guardada na página!');
+      } else {
+        toast.error('Inicia sessão para guardar notas.');
+      }
+    } catch {
+      toast.error('Erro ao guardar nota.');
+    } finally {
+      pendingSelection = null;
+      pendingNote = '';
+    }
+  }
+
+  async function deleteAnnotation(ann) {
+    try {
+      const res = await fetch(`/api/books/${bookId}/annotations/${ann.id}`, { method: 'DELETE' });
+      if (res.ok) {
+        annotations = annotations.filter(a => a.id !== ann.id);
+        toast.info('Nota removida.');
+      }
+    } catch {}
+  }
+
+  async function onToggleOffline() {
+    if (offlineBusy) return;
+    offlineBusy = true;
+    try {
+      offlineCached = await toggleBookOfflineCache(bookId, 'pdf');
+      toast.success(offlineCached ? 'PDF guardado para leitura offline!' : 'Removido da cache offline.');
+    } catch (e) {
+      toast.error(e.message || 'Erro ao gerir cache offline.');
+    } finally {
+      offlineBusy = false;
+    }
   }
 
   function prevPage() {
@@ -270,6 +395,9 @@
   onMount(async () => {
     window.addEventListener('keydown', handleKeydown);
     window.addEventListener('resize', onResize);
+    window.addEventListener('mouseup', onStageMouseUp);
+    isBookCachedOffline(bookId, 'pdf').then(v => { offlineCached = v; });
+    fetchAnnotations();
 
     try {
       let startPage = 1;
@@ -314,6 +442,7 @@
   onDestroy(() => {
     window.removeEventListener('keydown', handleKeydown);
     window.removeEventListener('resize', onResize);
+    window.removeEventListener('mouseup', onStageMouseUp);
     clearTimeout(saveTimer);
     if (pdfDoc) {
       try { pdfDoc.destroy(); } catch {}
@@ -349,6 +478,11 @@
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
 
+      <button type="button" class="icon-btn" class:active={offlineCached} disabled={offlineBusy} on:click={onToggleOffline} title={offlineCached ? 'Disponível offline (clicar para remover)' : 'Guardar para leitura offline'}>
+        <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+        <span class="btn-label">{offlineCached ? 'Offline ✓' : 'Offline'}</span>
+      </button>
+
       <a href={`/download/${bookId}/pdf`} class="icon-btn" download title="Descarregar PDF">
         <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
       </a>
@@ -364,7 +498,8 @@
     <aside class="pdf-drawer">
       <div class="drawer-tabs">
         <button type="button" class:active={sidebarTab === 'outline'} on:click={() => sidebarTab = 'outline'}>Índice</button>
-        <button type="button" class:active={sidebarTab === 'pages'} on:click={() => sidebarTab = 'pages'}>Páginas</button>
+        <button type="button" class:active={sidebarTab === 'pages'} on:click={() => sidebarTab = 'pages'}>Miniaturas</button>
+        <button type="button" class:active={sidebarTab === 'notes'} on:click={() => sidebarTab = 'notes'}>Notas ({annotations.length})</button>
         <button type="button" class:active={sidebarTab === 'search'} on:click={() => sidebarTab = 'search'}>Pesquisa</button>
       </div>
 
@@ -391,18 +526,36 @@
             </ul>
           {/if}
         {:else if sidebarTab === 'pages'}
-          <div class="page-grid">
+          <div class="thumb-grid">
             {#each Array.from({ length: totalPages }, (_, i) => i + 1) as p}
               <button
                 type="button"
-                class="pg-pill"
+                class="thumb-card"
                 class:active={p === currentPage || (twoPage && p === currentPage + 1)}
                 on:click={() => { goToPage(p); if (window.innerWidth < 900) sidebarOpen = false; }}
               >
-                {p}
+                <canvas class="thumb-canvas" use:lazyThumb={p}></canvas>
+                <span class="thumb-num">{p}</span>
               </button>
             {/each}
           </div>
+        {:else if sidebarTab === 'notes'}
+          {#if annotations.length === 0}
+            <p class="empty-hint">Seleciona texto em qualquer página do PDF para guardar uma nota.</p>
+          {:else}
+            <div class="search-results">
+              {#each annotations as ann}
+                <div class="search-hit" style="display:flex; align-items:flex-start; gap:8px;">
+                  <button type="button" style="flex:1; background:transparent; border:none; color:inherit; text-align:left; cursor:pointer; padding:0;" on:click={() => { const p = parseInt((ann.location || '').replace('page:', ''), 10); if (p) goToPage(p); }}>
+                    <div class="hit-chap">Página {(ann.location || '').replace('page:', '')}</div>
+                    <div class="hit-excerpt" style="font-style:italic;">"{ann.text}"</div>
+                    {#if ann.note}<div class="hit-excerpt" style="color:#38bdf8; margin-top:4px;">{ann.note}</div>{/if}
+                  </button>
+                  <button type="button" style="background:transparent; border:none; color:#94a3b8; cursor:pointer; font-size:16px;" on:click={() => deleteAnnotation(ann)}>×</button>
+                </div>
+              {/each}
+            </div>
+          {/if}
         {:else if sidebarTab === 'search'}
           <form class="search-form" on:submit|preventDefault={runSearch}>
             <input type="search" bind:value={searchQuery} placeholder="Pesquisar no PDF..." />
@@ -475,10 +628,27 @@
       </div>
     {:else}
       <div class="canvas-spread" class:visual-dark={visualMode === 'dark'} class:visual-sepia={visualMode === 'sepia'}>
-        <canvas bind:this={canvasLeft} class="pdf-canvas"></canvas>
+        <div class="page-wrap">
+          <canvas bind:this={canvasLeft} class="pdf-canvas"></canvas>
+          <div bind:this={textLeftEl} class="pdf-text-layer"></div>
+        </div>
         {#if twoPage && currentPage + 1 <= totalPages}
-          <canvas bind:this={canvasRight} class="pdf-canvas"></canvas>
+          <div class="page-wrap">
+            <canvas bind:this={canvasRight} class="pdf-canvas"></canvas>
+            <div bind:this={textRightEl} class="pdf-text-layer"></div>
+          </div>
         {/if}
+      </div>
+    {/if}
+
+    {#if pendingSelection}
+      <div class="pdf-selection-bar">
+        <div class="sel-quote">"{pendingSelection.text.slice(0, 90)}{pendingSelection.text.length > 90 ? '...' : ''}"</div>
+        <div style="display:flex; gap:8px;">
+          <input type="text" class="sel-note-input" bind:value={pendingNote} placeholder="Nota na página {pendingSelection.page}..." />
+          <button type="button" class="sel-save" on:click={savePdfNote}>Guardar</button>
+          <button type="button" class="sel-cancel" on:click={() => { pendingSelection = null; pendingNote = ''; }}>×</button>
+        </div>
       </div>
     {/if}
   </main>
@@ -707,30 +877,6 @@
   .toc-item.current { color: #38bdf8; font-weight: 600; }
   .toc-pg { font-size: 11px; opacity: 0.6; flex-shrink: 0; }
 
-  .page-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 6px;
-    padding: 6px 12px;
-  }
-
-  .pg-pill {
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    color: #e2e8f0;
-    border-radius: 6px;
-    padding: 7px 4px;
-    font-size: 12px;
-    cursor: pointer;
-  }
-
-  .pg-pill.active {
-    background: rgba(56, 189, 248, 0.18);
-    border-color: #38bdf8;
-    color: #38bdf8;
-    font-weight: 700;
-  }
-
   .search-form {
     display: flex;
     gap: 6px;
@@ -886,6 +1032,116 @@
   }
 
   @keyframes spin { to { transform: rotate(360deg); } }
+
+  .page-wrap {
+    position: relative;
+    display: inline-block;
+  }
+
+  .pdf-text-layer {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    line-height: 1;
+    text-align: initial;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .pdf-text-layer :global(span),
+  .pdf-text-layer :global(br) {
+    color: transparent;
+    position: absolute;
+    white-space: pre;
+    cursor: text;
+    transform-origin: 0% 0%;
+  }
+
+  .pdf-text-layer :global(::selection) {
+    background: rgba(56, 189, 248, 0.35);
+  }
+
+  .thumb-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    padding: 8px 12px;
+  }
+
+  .thumb-card {
+    background: rgba(255, 255, 255, 0.04);
+    border: 2px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    color: #e2e8f0;
+  }
+
+  .thumb-card.active {
+    border-color: #38bdf8;
+    background: rgba(56, 189, 248, 0.14);
+  }
+
+  .thumb-canvas {
+    max-width: 100%;
+    height: auto;
+    background: #fff;
+    border-radius: 3px;
+  }
+
+  .thumb-num { font-size: 11px; font-weight: 600; }
+
+  .pdf-selection-bar {
+    position: fixed;
+    bottom: 58px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(440px, calc(100vw - 32px));
+    background: rgba(15, 23, 42, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 12px;
+    padding: 10px 12px;
+    backdrop-filter: blur(16px);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    z-index: 35;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .sel-quote { font-size: 12px; font-style: italic; color: #cbd5e1; }
+  .sel-note-input {
+    flex: 1;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    padding: 6px 10px;
+    color: #f8fafc;
+    font-size: 12px;
+  }
+  .sel-save {
+    background: #0284c7;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 0 12px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .sel-cancel {
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    color: #cbd5e1;
+    border-radius: 8px;
+    padding: 0 10px;
+    font-size: 14px;
+    cursor: pointer;
+  }
 
   @media (max-width: 640px) {
     .btn-label, .zoom-pct { display: none; }

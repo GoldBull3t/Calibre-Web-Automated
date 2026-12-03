@@ -759,6 +759,94 @@ func (h *Handler) Bookmark(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// APIListAnnotations devolve os sublinhados e notas do utilizador para um livro.
+func (h *Handler) APIListAnnotations(w http.ResponseWriter, r *http.Request) {
+	u := h.CurrentUser(r)
+	if u == nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	format := r.URL.Query().Get("format")
+	items, err := h.db.ListBookAnnotations(r.Context(), u.ID, id, format)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"annotations": items})
+}
+
+// APIAddAnnotation cria um sublinhado ou nota num livro.
+func (h *Handler) APIAddAnnotation(w http.ResponseWriter, r *http.Request) {
+	u := h.CurrentUser(r)
+	if u == nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	var req struct {
+		Format   string `json:"format"`
+		Location string `json:"location"`
+		Text     string `json:"text"`
+		Note     string `json:"note"`
+		Color    string `json:"color"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
+		http.Error(w, "JSON inválido", http.StatusBadRequest)
+		return
+	}
+	created, err := h.db.AddBookAnnotation(r.Context(), database.BookAnnotation{
+		UserID:   u.ID,
+		BookID:   id,
+		Format:   req.Format,
+		Location: req.Location,
+		Text:     req.Text,
+		Note:     req.Note,
+		Color:    req.Color,
+	})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(map[string]any{"annotation": created})
+}
+
+// APIDeleteAnnotation remove uma anotação do utilizador.
+func (h *Handler) APIDeleteAnnotation(w http.ResponseWriter, r *http.Request) {
+	u := h.CurrentUser(r)
+	if u == nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	annID, err := strconv.ParseInt(r.PathValue("annId"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if err := h.db.DeleteBookAnnotation(r.Context(), u.ID, id, annID); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
+}
+
 // EmailStat devolve o status do envio de e-mails.
 func (h *Handler) EmailStat(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
