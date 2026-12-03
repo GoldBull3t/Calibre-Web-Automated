@@ -475,6 +475,8 @@ func (d *DB) ListBooks(ctx context.Context, f BookFilter) (*PageResult[Book], er
 		orderBy = "b.id ASC"
 	case "abc", "asc":
 		orderBy = "b.sort COLLATE NOCASE ASC"
+	case "series":
+		orderBy = "b.series_index ASC, b.sort COLLATE NOCASE ASC"
 	case "zyx", "desc":
 		orderBy = "b.sort COLLATE NOCASE DESC"
 	case "authaz":

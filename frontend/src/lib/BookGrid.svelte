@@ -27,7 +27,38 @@
   let selectMode = false;
   let selectedIds = new Set();
   let batchLoading = false;
+  let shelves = [];
+  let targetShelfId = '';
   let viewMode = (typeof localStorage !== 'undefined' && localStorage.getItem('cwa_grid_mode')) || 'grid';
+
+  async function loadShelves() {
+    if (shelves.length > 0) return;
+    try {
+      const res = await fetch('/api/shelves');
+      if (res.ok) {
+        const d = await res.json();
+        shelves = (d.shelves || d || []).filter(s => !s.is_magic);
+        if (shelves.length > 0 && !targetShelfId) targetShelfId = String(shelves[0].id);
+      }
+    } catch {}
+  }
+
+  async function addSelectedToShelf() {
+    if (!targetShelfId || selectedIds.size === 0) return;
+    batchLoading = true;
+    try {
+      await Promise.all(
+        Array.from(selectedIds).map(id =>
+          fetch(`/shelf/add/${targetShelfId}/${id}`, { method: 'POST' })
+        )
+      );
+      clearSelection();
+      selectMode = false;
+      dispatch('refresh');
+    } catch {} finally {
+      batchLoading = false;
+    }
+  }
 
   function setViewMode(mode) {
     viewMode = mode;
@@ -78,6 +109,7 @@
 
   function toggleSelectMode() {
     selectMode = !selectMode;
+    if (selectMode) loadShelves();
     if (!selectMode) {
       selectedIds = new Set();
     }
@@ -241,6 +273,7 @@
           <option value="zyx">Título (Z-A)</option>
           <option value="authaz">Autor (A-Z)</option>
           <option value="pubnew">Data de Publicação</option>
+          <option value="series">Ordem da Série</option>
           <option value="random">Aleatório</option>
         </select>
       </label>
@@ -369,6 +402,16 @@
         <button class="btn btn-secondary btn-sm" on:click={() => handleBatchAction('archive')} disabled={batchLoading}>
           Arquivar
         </button>
+        {#if shelves.length > 0}
+          <select class="sort-select" bind:value={targetShelfId} style="height:32px;">
+            {#each shelves as s}
+              <option value={String(s.id)}>{s.name}</option>
+            {/each}
+          </select>
+          <button class="btn btn-secondary btn-sm" on:click={addSelectedToShelf} disabled={batchLoading}>
+            + Estante
+          </button>
+        {/if}
         <button class="btn btn-danger btn-sm" on:click={() => handleBatchAction('delete')} disabled={batchLoading}>
           Eliminar
         </button>

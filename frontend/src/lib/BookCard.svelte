@@ -7,6 +7,14 @@
   export let isSelected = false;
 
   const dispatch = createEventDispatcher();
+  let coverFailed = false;
+  const COVER_PALETTES = [
+    { bg: '#27221d', border: 'rgba(217, 119, 6, 0.35)', accent: '#f59e0b' },
+    { bg: '#1e242b', border: 'rgba(148, 163, 184, 0.28)', accent: '#cbd5e1' },
+    { bg: '#2a1f24', border: 'rgba(244, 114, 182, 0.28)', accent: '#f9a8d4' },
+    { bg: '#1d2822', border: 'rgba(74, 222, 128, 0.28)', accent: '#86efac' },
+  ];
+  $: palette = COVER_PALETTES[(book?.id || 0) % COVER_PALETTES.length];
 
   function onCardClick() {
     if (selectMode) {
@@ -52,13 +60,23 @@
   
   <!-- Cover Container -->
   <div class="cover-wrap">
-    <img 
-      src="/cover/{book.id}?t={book.last_modified ? new Date(book.last_modified).getTime() : (book.pubdate ? new Date(book.pubdate).getTime() : book.id)}" 
-      alt={book.title} 
-      loading="lazy" 
-      class="cover-img"
-      on:error={(e) => { e.target.src = '/static/generic_cover.svg'; }}
-    />
+    {#if coverFailed}
+      <div class="editorial-cover" style="background: {palette.bg}; --ec-border: {palette.border}; --ec-accent: {palette.accent};">
+        <div class="ec-frame">
+          <span class="ec-kicker">{book.formats?.[0]?.format || 'LIVRO'}</span>
+          <div class="ec-title editorial-title">{book.title}</div>
+          <div class="ec-author">{book.authors?.length ? book.authors[0] : 'Autor Desconhecido'}</div>
+        </div>
+      </div>
+    {:else}
+      <img 
+        src="/cover/{book.id}?t={book.last_modified ? new Date(book.last_modified).getTime() : (book.pubdate ? new Date(book.pubdate).getTime() : book.id)}" 
+        alt={book.title} 
+        loading="lazy" 
+        class="cover-img"
+        on:error={() => { coverFailed = true; }}
+      />
+    {/if}
 
     <!-- Multi-select checkbox -->
     {#if selectMode}
@@ -174,6 +192,52 @@
     overflow: hidden;
     box-shadow: inset 4px 0 12px rgba(0, 0, 0, 0.28);
     background: rgba(0, 0, 0, 0.2);
+  }
+
+  .editorial-cover {
+    width: 100%;
+    height: 100%;
+    padding: 14px 12px 14px 18px;
+    display: flex;
+    box-shadow: inset 6px 0 12px rgba(0, 0, 0, 0.45);
+  }
+
+  .ec-frame {
+    flex: 1;
+    border: 1px solid var(--ec-border);
+    border-radius: 3px;
+    padding: 12px 10px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    text-align: center;
+  }
+
+  .ec-kicker {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: var(--ec-accent);
+  }
+
+  .ec-title {
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.25;
+    color: #f5f2eb;
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .ec-author {
+    font-size: 11px;
+    color: rgba(245, 242, 235, 0.72);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .cover-img {

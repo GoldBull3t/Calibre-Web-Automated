@@ -27,6 +27,7 @@
   let zoomScale = savedPrefs.zoomScale || 1.2;
   let twoPage = !!savedPrefs.twoPage;
   let continuousScroll = !!savedPrefs.continuousScroll;
+  let autoCrop = !!savedPrefs.autoCrop;
   let touchStartX = 0;
 
   let pdfDoc = null;
@@ -70,6 +71,7 @@
         zoomScale,
         twoPage,
         continuousScroll,
+        autoCrop,
       }));
     } catch {}
   }
@@ -118,6 +120,49 @@
     if (fitMode !== 'manual') zoomScale = Number(scale.toFixed(2));
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     const viewport = page.getViewport({ scale });
+
+    if (autoCrop) {
+      const off = document.createElement('canvas');
+      off.width = Math.floor(viewport.width * dpr);
+      off.height = Math.floor(viewport.height * dpr);
+      const offCtx = off.getContext('2d');
+      offCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      await page.render({ canvasContext: offCtx, viewport }).promise;
+      if (seq !== renderSeq) return;
+
+      const imgData = offCtx.getImageData(0, 0, off.width, off.height).data;
+      let minX = off.width, minY = off.height, maxX = 0, maxY = 0;
+      const step = 4;
+      for (let y = 0; y < off.height; y += step) {
+        for (let x = 0; x < off.width; x += step) {
+          const i = (y * off.width + x) * 4;
+          if (imgData[i] < 245 || imgData[i + 1] < 245 || imgData[i + 2] < 245) {
+            if (x < minX) minX = x;
+            if (y < minY) minY = y;
+            if (x > maxX) maxX = x;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (maxX > minX && maxY > minY) {
+        const pad = Math.floor(14 * dpr);
+        minX = Math.max(0, minX - pad);
+        minY = Math.max(0, minY - pad);
+        maxX = Math.min(off.width, maxX + pad);
+        maxY = Math.min(off.height, maxY + pad);
+        const cw = maxX - minX;
+        const ch = maxY - minY;
+        canvas.width = cw;
+        canvas.height = ch;
+        canvas.style.width = `${Math.floor(cw / dpr)}px`;
+        canvas.style.height = `${Math.floor(ch / dpr)}px`;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(off, minX, minY, cw, ch, 0, 0, cw, ch);
+        const textEl = canvas === canvasLeft ? textLeftEl : textRightEl;
+        if (textEl) textEl.innerHTML = '';
+        return;
+      }
+    }
 
     canvas.width = Math.floor(viewport.width * dpr);
     canvas.height = Math.floor(viewport.height * dpr);
@@ -662,6 +707,14 @@
           <button type="button" class:active={!twoPage && !continuousScroll} on:click={() => { setContinuousScroll(false); if (twoPage) toggleTwoPage(); }}>1 Página</button>
           <button type="button" class:active={twoPage && !continuousScroll} on:click={() => { if (!twoPage) toggleTwoPage(); }}>2 Páginas</button>
           <button type="button" class:active={continuousScroll} on:click={() => setContinuousScroll(true)}>Contínuo</button>
+        </div>
+      </div>
+
+      <div class="setting-group">
+        <div class="setting-label">Margens</div>
+        <div class="stepper-row">
+          <button type="button" class:active={!autoCrop} on:click={() => { autoCrop = false; persistPrefs(); renderCurrentView(); }}>Originais</button>
+          <button type="button" class:active={autoCrop} on:click={() => { autoCrop = true; persistPrefs(); renderCurrentView(); }}>Recortar Margens</button>
         </div>
       </div>
     </div>

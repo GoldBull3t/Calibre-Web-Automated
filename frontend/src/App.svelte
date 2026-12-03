@@ -372,6 +372,7 @@
     } else if (type === 'series') {
       currentSeriesId = item.id;
       currentFilterTitle = `Série: ${item.name}`;
+      currentSort = 'series';
     } else if (type === 'tag') {
       currentTagId = item.id;
       currentFilterTitle = `Categoria: ${item.name}`;
