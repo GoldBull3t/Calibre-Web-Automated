@@ -180,49 +180,52 @@ func extractMOBI(filePath string) (*ExtractedBook, error) {
 		record1Offset = binary.BigEndian.Uint32(recordInfoList[8:12])
 	}
 
-	if record1Offset > record0Offset && record1Offset-record0Offset > 16 {
+	const maxRec0Size = 16 * 1024 * 1024
+	if record1Offset > record0Offset && record1Offset-record0Offset > 16 && record1Offset-record0Offset <= maxRec0Size {
 		rec0 := make([]byte, record1Offset-record0Offset)
 		if _, err := f.Seek(int64(record0Offset), io.SeekStart); err == nil {
 			if _, err := io.ReadFull(f, rec0); err == nil {
 				// Verifica Magic "MOBI" no offset 16 do PalmDOC record 0
 				if len(rec0) >= 24 && string(rec0[16:20]) == "MOBI" {
 					if len(rec0) >= 92 {
-						fullNameOffset := binary.BigEndian.Uint32(rec0[84:88])
-						fullNameLen := binary.BigEndian.Uint32(rec0[88:92])
-						if int(fullNameOffset+fullNameLen) <= len(rec0) {
+						fullNameOffset := uint64(binary.BigEndian.Uint32(rec0[84:88]))
+						fullNameLen := uint64(binary.BigEndian.Uint32(rec0[88:92]))
+						if fullNameOffset+fullNameLen <= uint64(len(rec0)) {
 							book.Title = string(rec0[fullNameOffset : fullNameOffset+fullNameLen])
 						}
 					}
 
 					// Verifica bloco EXTH
-					exthFlags := binary.BigEndian.Uint32(rec0[128:132])
-					if (exthFlags & 0x40) != 0 {
-						mobiHeaderLen := binary.BigEndian.Uint32(rec0[20:24])
-						exthOffset := 16 + mobiHeaderLen
-						if int(exthOffset+12) <= len(rec0) && string(rec0[exthOffset:exthOffset+4]) == "EXTH" {
-							recCount := binary.BigEndian.Uint32(rec0[exthOffset+8 : exthOffset+12])
-							pos := exthOffset + 12
-							for i := uint32(0); i < recCount; i++ {
-								if int(pos+8) > len(rec0) {
-									break
+					if len(rec0) >= 132 {
+						exthFlags := binary.BigEndian.Uint32(rec0[128:132])
+						if (exthFlags & 0x40) != 0 {
+							mobiHeaderLen := uint64(binary.BigEndian.Uint32(rec0[20:24]))
+							exthOffset := 16 + mobiHeaderLen
+							if exthOffset+12 <= uint64(len(rec0)) && string(rec0[exthOffset:exthOffset+4]) == "EXTH" {
+								recCount := binary.BigEndian.Uint32(rec0[exthOffset+8 : exthOffset+12])
+								pos := exthOffset + 12
+								for i := uint32(0); i < recCount; i++ {
+									if pos+8 > uint64(len(rec0)) {
+										break
+									}
+									rType := binary.BigEndian.Uint32(rec0[pos : pos+4])
+									rLen := uint64(binary.BigEndian.Uint32(rec0[pos+4 : pos+8]))
+									if rLen < 8 || pos+rLen > uint64(len(rec0)) {
+										break
+									}
+									val := string(rec0[pos+8 : pos+rLen])
+									switch rType {
+									case 100: // Author
+										book.Authors = append(book.Authors, strings.TrimSpace(val))
+									case 101: // Publisher
+										book.Publisher = strings.TrimSpace(val)
+									case 103: // Description
+										book.Description = strings.TrimSpace(val)
+									case 524: // Language
+										book.Language = strings.TrimSpace(val)
+									}
+									pos += rLen
 								}
-								rType := binary.BigEndian.Uint32(rec0[pos : pos+4])
-								rLen := binary.BigEndian.Uint32(rec0[pos+4 : pos+8])
-								if rLen < 8 || int(pos+rLen) > len(rec0) {
-									break
-								}
-								val := string(rec0[pos+8 : pos+rLen])
-								switch rType {
-								case 100: // Author
-									book.Authors = append(book.Authors, strings.TrimSpace(val))
-								case 101: // Publisher
-									book.Publisher = strings.TrimSpace(val)
-								case 103: // Description
-									book.Description = strings.TrimSpace(val)
-								case 524: // Language
-									book.Language = strings.TrimSpace(val)
-								}
-								pos += rLen
 							}
 						}
 					}

@@ -357,8 +357,10 @@ func (d *DB) ListBooks(ctx context.Context, f BookFilter) (*PageResult[Book], er
 	if f.Page < 1 {
 		f.Page = 1
 	}
-	if f.PageSize < 1 || f.PageSize > 100 {
+	if f.PageSize < 1 {
 		f.PageSize = 24
+	} else if f.PageSize > 10000 {
+		f.PageSize = 10000
 	}
 	offset := (f.Page - 1) * f.PageSize
 
@@ -430,20 +432,34 @@ func (d *DB) ListBooks(ctx context.Context, f BookFilter) (*PageResult[Book], er
 			if len(readIDs) == 0 {
 				return &PageResult[Book]{Items: []Book{}, Page: f.Page, PageSize: f.PageSize, TotalItems: 0, TotalPages: 0}, nil
 			}
-			placeholders := make([]string, len(readIDs))
-			for i, rid := range readIDs {
-				placeholders[i] = "?"
-				args = append(args, rid)
-			}
-			conditions = append(conditions, fmt.Sprintf("b.id IN (%s)", strings.Join(placeholders, ",")))
-		} else if f.ReadStatus == 2 { // Não lido
-			if len(readIDs) > 0 {
-				placeholders := make([]string, len(readIDs))
-				for i, rid := range readIDs {
-					placeholders[i] = "?"
+			var orChunks []string
+			for start := 0; start < len(readIDs); start += 500 {
+				end := start + 500
+				if end > len(readIDs) {
+					end = len(readIDs)
+				}
+				chunk := readIDs[start:end]
+				ph := make([]string, len(chunk))
+				for i, rid := range chunk {
+					ph[i] = "?"
 					args = append(args, rid)
 				}
-				conditions = append(conditions, fmt.Sprintf("b.id NOT IN (%s)", strings.Join(placeholders, ",")))
+				orChunks = append(orChunks, fmt.Sprintf("b.id IN (%s)", strings.Join(ph, ",")))
+			}
+			conditions = append(conditions, "("+strings.Join(orChunks, " OR ")+")")
+		} else if f.ReadStatus == 2 { // Não lido
+			for start := 0; start < len(readIDs); start += 500 {
+				end := start + 500
+				if end > len(readIDs) {
+					end = len(readIDs)
+				}
+				chunk := readIDs[start:end]
+				ph := make([]string, len(chunk))
+				for i, rid := range chunk {
+					ph[i] = "?"
+					args = append(args, rid)
+				}
+				conditions = append(conditions, fmt.Sprintf("b.id NOT IN (%s)", strings.Join(ph, ",")))
 			}
 		}
 	}
@@ -513,7 +529,7 @@ func (d *DB) ListBooks(ctx context.Context, f BookFilter) (*PageResult[Book], er
 			COALESCE(GROUP_CONCAT(DISTINCT a.name), '') AS authors_list,
 			COALESCE(s.name, '') AS series_name,
 			COALESCE(GROUP_CONCAT(DISTINCT t.name), '') AS tags_list,
-			COALESCE(GROUP_CONCAT(d.format || '::' || d.uncompressed_size || '::' || REPLACE(d.name, ',', '__COMMA__')), '') AS formats_list,
+			COALESCE(GROUP_CONCAT(COALESCE(d.format, '') || '::' || COALESCE(d.uncompressed_size, 0) || '::' || REPLACE(COALESCE(d.name, ''), ',', '__COMMA__')), '') AS formats_list,
 			COALESCE(GROUP_CONCAT(DISTINCT p.name), '') AS publishers_list,
 			COALESCE(MAX(r.rating), 0) AS max_rating,
 			COALESCE(GROUP_CONCAT(DISTINCT l.lang_code), '') AS languages_list,
@@ -658,7 +674,7 @@ func (d *DB) GetBookByID(ctx context.Context, id int64) (*BookDetails, error) {
 			COALESCE(GROUP_CONCAT(DISTINCT a.name), '') AS authors_list,
 			COALESCE(s.name, '') AS series_name,
 			COALESCE(GROUP_CONCAT(DISTINCT t.name), '') AS tags_list,
-			COALESCE(GROUP_CONCAT(d.format || '::' || d.uncompressed_size || '::' || REPLACE(d.name, ',', '__COMMA__')), '') AS formats_list,
+			COALESCE(GROUP_CONCAT(COALESCE(d.format, '') || '::' || COALESCE(d.uncompressed_size, 0) || '::' || REPLACE(COALESCE(d.name, ''), ',', '__COMMA__')), '') AS formats_list,
 			COALESCE(GROUP_CONCAT(DISTINCT p.name), '') AS publishers_list,
 			COALESCE(MAX(r.rating), 0) AS max_rating,
 			COALESCE(GROUP_CONCAT(DISTINCT l.lang_code), '') AS languages_list,
@@ -1669,12 +1685,14 @@ func (d *DB) UpdateBookMetadata(ctx context.Context, id int64, form BookEditForm
 			}
 		}
 
-		// 8. Atualiza identificadores
-		_, _ = tx.ExecContext(ctx, "DELETE FROM identifiers WHERE book = ?", id)
-		for k, v := range form.Identifiers {
-			k, v = strings.TrimSpace(k), strings.TrimSpace(v)
-			if k != "" && v != "" {
-				_, _ = tx.ExecContext(ctx, "INSERT INTO identifiers (book, type, val) VALUES (?, ?, ?)", id, k, v)
+		// 8. Atualiza identificadores apenas quando fornecidos explicitamente (nil preserva os existentes)
+		if form.Identifiers != nil {
+			_, _ = tx.ExecContext(ctx, "DELETE FROM identifiers WHERE book = ?", id)
+			for k, v := range form.Identifiers {
+				k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+				if k != "" && v != "" {
+					_, _ = tx.ExecContext(ctx, "INSERT INTO identifiers (book, type, val) VALUES (?, ?, ?)", id, k, v)
+				}
 			}
 		}
 
@@ -2007,7 +2025,7 @@ func (d *DB) GetShelfByID(ctx context.Context, shelfID int64) (*Shelf, error) {
 	}
 	var s Shelf
 	var isPub int
-	err := d.appPool.QueryRowContext(ctx, "SELECT id, name, is_public FROM shelf WHERE id = ?", shelfID).Scan(&s.ID, &s.Name, &isPub)
+	err := d.appPool.QueryRowContext(ctx, "SELECT id, name, is_public, COALESCE(user_id, 0) FROM shelf WHERE id = ?", shelfID).Scan(&s.ID, &s.Name, &isPub, &s.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -2048,12 +2066,12 @@ func (d *DB) ListCustomShelves(ctx context.Context, userID int64) ([]Shelf, erro
 // GetShelfBooks obtém os livros de uma estante com suporte a UserID para estado de leitura.
 func (d *DB) GetShelfBooks(ctx context.Context, shelfID int64, userID int64, sort string, page, pageSize int) (*PageResult[Book], error) {
 	if d.appPool == nil {
-		return d.ListBooks(ctx, BookFilter{Page: page, PageSize: pageSize, Sort: sort, UserID: userID})
+		return nil, errors.New("app.db não inicializado")
 	}
 
 	rows, err := d.appPool.QueryContext(ctx, "SELECT book_id FROM book_shelf_link WHERE shelf = ?", shelfID)
 	if err != nil {
-		return d.ListBooks(ctx, BookFilter{Page: page, PageSize: pageSize, Sort: sort, UserID: userID})
+		return nil, err
 	}
 	defer rows.Close()
 
@@ -2064,7 +2082,9 @@ func (d *DB) GetShelfBooks(ctx context.Context, shelfID int64, userID int64, sor
 			ids = append(ids, id)
 		}
 	}
-	_ = rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 
 	if len(ids) == 0 {
 		return &PageResult[Book]{Items: []Book{}, TotalItems: 0, Page: page, PageSize: pageSize, TotalPages: 0}, nil
@@ -2175,7 +2195,9 @@ func (d *DB) GetMagicShelfBooks(ctx context.Context, shelfID int64, userID int64
 		filter.NoCover = true
 	} else if strings.Contains(name, "Reading") || strings.Contains(rules, "reading") {
 		rows, err := d.appPool.QueryContext(ctx, `
-			SELECT DISTINCT CAST(document AS INTEGER) FROM kosync_progress WHERE user_id = ? AND percentage > 0 AND percentage < 99
+			SELECT DISTINCT CAST(document AS INTEGER) FROM kosync_progress
+			WHERE user_id = ? AND percentage > 0 AND percentage < 99
+			  AND document GLOB '[0-9]*' AND document NOT GLOB '*[^0-9]*'
 			UNION
 			SELECT DISTINCT book FROM bookmark WHERE user_id = ?
 		`, userID, userID)
@@ -2313,38 +2335,57 @@ func (d *DB) MergeBookRecords(ctx context.Context, targetID int64, sourceIDs []i
 			continue
 		}
 
-		sourceDir := filepath.Join(libraryDir, filepath.FromSlash(source.Path))
+		cleanLib := filepath.Clean(libraryDir)
+		cleanSourcePath := strings.TrimSpace(source.Path)
+		sourceDir := filepath.Clean(filepath.Join(cleanLib, filepath.FromSlash(cleanSourcePath)))
+		relSrc, relErr := filepath.Rel(cleanLib, sourceDir)
+		validSourceDir := cleanSourcePath != "" && relErr == nil && relSrc != "." && relSrc != ".." && !strings.HasPrefix(relSrc, ".."+string(filepath.Separator))
+		if !validSourceDir {
+			continue
+		}
 
 		for _, sf := range source.Formats {
 			fmtUpper := strings.ToUpper(sf.Format)
 			if !targetFormats[fmtUpper] {
-				srcFileName := fmt.Sprintf("%s.%s", sf.Name, strings.ToLower(sf.Format))
+				srcFileName := fmt.Sprintf("%s.%s", filepath.Base(sf.Name), strings.ToLower(sf.Format))
 				dstFileName := fmt.Sprintf("%s.%s", sanitizeSafeFilename(target.Title), strings.ToLower(sf.Format))
 				srcFilePath := filepath.Join(sourceDir, srcFileName)
 				dstFilePath := filepath.Join(targetDir, dstFileName)
 
 				// Move ou copia o ficheiro físico
-				if err := os.Rename(srcFilePath, dstFilePath); err != nil {
+				moved := false
+				if err := os.Rename(srcFilePath, dstFilePath); err == nil {
+					moved = true
+				} else {
 					if in, errO := os.Open(srcFilePath); errO == nil {
 						if out, errC := os.Create(dstFilePath); errC == nil {
-							_, _ = io.Copy(out, in)
-							out.Close()
+							_, copyErr := io.Copy(out, in)
+							closeErr := out.Close()
+							if copyErr == nil && closeErr == nil {
+								moved = true
+							} else {
+								_ = os.Remove(dstFilePath)
+							}
 						}
 						in.Close()
-						_ = os.Remove(srcFilePath)
+						if moved {
+							_ = os.Remove(srcFilePath)
+						}
 					}
 				}
 
-				// Regista novo formato no livro alvo
-				cleanName := strings.TrimSuffix(dstFileName, "."+strings.ToLower(sf.Format))
-				_ = d.ExecuteWrite(func(tx *sql.Tx) error {
-					_, err := tx.ExecContext(ctx, `
-						INSERT INTO data (book, format, uncompressed_size, name)
-						VALUES (?, ?, ?, ?)
-					`, targetID, fmtUpper, sf.Size, cleanName)
-					return err
-				})
-				targetFormats[fmtUpper] = true
+				if moved {
+					// Regista novo formato no livro alvo apenas se o ficheiro foi transferido
+					cleanName := strings.TrimSuffix(dstFileName, "."+strings.ToLower(sf.Format))
+					_ = d.ExecuteWrite(func(tx *sql.Tx) error {
+						_, err := tx.ExecContext(ctx, `
+							INSERT INTO data (book, format, uncompressed_size, name)
+							VALUES (?, ?, ?, ?)
+						`, targetID, fmtUpper, sf.Size, cleanName)
+						return err
+					})
+					targetFormats[fmtUpper] = true
+				}
 			}
 		}
 
@@ -2360,7 +2401,7 @@ func (d *DB) MergeBookRecords(ctx context.Context, targetID int64, sourceIDs []i
 			}
 		}
 
-		// Remove o livro de origem do metadata.db e limpa a pasta física
+		// Remove o livro de origem do metadata.db e limpa a pasta física (já validada dentro de libraryDir)
 		_ = d.DeleteBook(ctx, sID)
 		_ = os.RemoveAll(sourceDir)
 	}
@@ -2585,7 +2626,7 @@ func (d *DB) GetUserByKoboToken(ctx context.Context, token string) (*User, error
 		}
 		return nil, err
 	}
-	u.IsAdmin = (u.Role & 1) != 0
+	u.IsAdmin = (u.Role&1) != 0 || (u.Role&16) != 0 || u.Role == 479
 	return &u, nil
 }
 

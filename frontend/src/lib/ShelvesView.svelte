@@ -51,6 +51,9 @@
         newShelfName = '';
         showCreateModal = false;
         await loadShelves();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || 'Autenticação necessária para criar estantes.');
       }
     } catch (e) {
       console.error(e);
@@ -66,6 +69,9 @@
       const res = await fetch(`/api/shelves/${id}`, { method: 'DELETE' });
       if (res.ok) {
         await loadShelves();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        alert(data.error || 'Sem permissão para eliminar esta estante.');
       }
     } catch (err) {
       console.error(err);

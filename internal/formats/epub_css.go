@@ -62,6 +62,7 @@ func SanitizeEPUB(epubPath, outputPath string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("falha ao abrir EPUB para sanitização: %w", err)
 	}
+	defer r.Close()
 
 	var buf bytes.Buffer
 	w := zip.NewWriter(&buf)
@@ -115,12 +116,12 @@ func SanitizeEPUB(epubPath, outputPath string) (int, error) {
 
 		rc, err := f.Open()
 		if err != nil {
-			continue
+			return 0, fmt.Errorf("falha ao abrir entrada EPUB %s: %w", f.Name, err)
 		}
-		data, err := io.ReadAll(rc)
+		data, err := io.ReadAll(io.LimitReader(rc, 50*1024*1024))
 		rc.Close()
 		if err != nil {
-			continue
+			return 0, fmt.Errorf("falha ao ler entrada EPUB %s: %w", f.Name, err)
 		}
 
 		sanitizedData, fixes := SanitizeEPUBContent(data, f.Name)
@@ -132,9 +133,11 @@ func SanitizeEPUB(epubPath, outputPath string) (int, error) {
 		}
 		writer, err := w.CreateHeader(hdr)
 		if err != nil {
-			continue
+			return 0, fmt.Errorf("falha ao criar entrada EPUB %s: %w", f.Name, err)
 		}
-		_, _ = writer.Write(sanitizedData)
+		if _, err := writer.Write(sanitizedData); err != nil {
+			return 0, fmt.Errorf("falha ao gravar entrada EPUB %s: %w", f.Name, err)
+		}
 	}
 
 	_ = r.Close()

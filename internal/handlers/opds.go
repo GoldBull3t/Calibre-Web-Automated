@@ -132,15 +132,32 @@ func (h *Handler) OPDSFeed(w http.ResponseWriter, r *http.Request) {
 		h.opdsLanguagesIndex(w, r)
 		return
 	case "readbooks":
-		h.opdsBookFeed(w, r, "Read Books", database.BookFilter{ReadStatus: 1, PageSize: 50})
+		var uid int64
+		if u := h.CurrentUser(r); u != nil {
+			uid = u.ID
+		}
+		h.opdsBookFeed(w, r, "Read Books", database.BookFilter{ReadStatus: 1, UserID: uid, PageSize: 50})
 		return
 	case "unreadbooks":
-		h.opdsBookFeed(w, r, "Unread Books", database.BookFilter{ReadStatus: 2, PageSize: 50})
+		var uid int64
+		if u := h.CurrentUser(r); u != nil {
+			uid = u.ID
+		}
+		h.opdsBookFeed(w, r, "Unread Books", database.BookFilter{ReadStatus: 2, UserID: uid, PageSize: 50})
 		return
 	case "cover", "cover_240_240", "cover_90_90", "thumb_240_240":
+		if len(parts) > 1 && parts[1] != "" {
+			r.SetPathValue("id", parts[1])
+		}
 		h.GetCover(w, r)
 		return
 	case "download":
+		if len(parts) > 1 && parts[1] != "" {
+			r.SetPathValue("id", parts[1])
+		}
+		if len(parts) > 2 && parts[2] != "" {
+			r.SetPathValue("format", parts[2])
+		}
 		h.DownloadBook(w, r)
 		return
 	default:
@@ -504,6 +521,12 @@ func (h *Handler) opdsBookFeed(w http.ResponseWriter, r *http.Request, title str
 		return
 	}
 
+	buildPageHref := func(p int) string {
+		q := r.URL.Query()
+		q.Set("page", strconv.Itoa(p))
+		return r.URL.Path + "?" + q.Encode()
+	}
+
 	feed := AtomFeed{
 		Xmlns:   "http://www.w3.org/2005/Atom",
 		ID:      fmt.Sprintf("urn:calibre-web:%s", strings.ToLower(strings.ReplaceAll(title, " ", "-"))),
@@ -514,7 +537,7 @@ func (h *Handler) opdsBookFeed(w http.ResponseWriter, r *http.Request, title str
 			URI:  "/opds",
 		},
 		Links: []AtomLink{
-			{Rel: "self", Href: fmt.Sprintf("%s?page=%d", r.URL.Path, page), Type: "application/atom+xml;profile=opds-catalog;kind=acquisition"},
+			{Rel: "self", Href: buildPageHref(page), Type: "application/atom+xml;profile=opds-catalog;kind=acquisition"},
 			{Rel: "start", Href: "/opds", Type: "application/atom+xml;profile=opds-catalog;kind=navigation"},
 		},
 	}
@@ -522,7 +545,7 @@ func (h *Handler) opdsBookFeed(w http.ResponseWriter, r *http.Request, title str
 	if page < result.TotalPages {
 		feed.Links = append(feed.Links, AtomLink{
 			Rel:  "next",
-			Href: fmt.Sprintf("%s?page=%d", r.URL.Path, page+1),
+			Href: buildPageHref(page + 1),
 			Type: "application/atom+xml;profile=opds-catalog;kind=acquisition",
 		})
 	}

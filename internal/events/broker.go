@@ -95,6 +95,9 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 
+	// Desativa o WriteTimeout do servidor para conexões SSE de longa duração
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+
 	eventChan, unsubscribe := b.Subscribe()
 	defer unsubscribe()
 

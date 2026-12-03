@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/crocodilestick/calibre-web-go/internal/auth"
@@ -20,6 +21,11 @@ import (
 // ReaderGetProgress recupera o progresso de leitura sincronizado (Single Source of Truth) para o livro.
 func (h *Handler) ReaderGetProgress(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	u := h.AuthenticatedUser(r)
+	if u == nil {
+		writeJSONError(w, http.StatusUnauthorized, "Autenticação necessária")
+		return
+	}
 	idStr := r.PathValue("id")
 	if idStr == "" {
 		idStr = r.URL.Query().Get("book_id")
@@ -27,16 +33,11 @@ func (h *Handler) ReaderGetProgress(w http.ResponseWriter, r *http.Request) {
 
 	bookID, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || bookID <= 0 {
-		http.Error(w, `{"error":"book_id inválido"}`, http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "book_id inválido")
 		return
 	}
 
-	userID := int64(1)
-	if u := h.CurrentUser(r); u != nil {
-		userID = u.ID
-	}
-
-	p, err := h.db.GetKOSyncProgress(r.Context(), userID, idStr)
+	p, err := h.db.GetKOSyncProgress(r.Context(), u.ID, idStr)
 	if err != nil {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"book_id":    bookID,
@@ -60,6 +61,11 @@ func (h *Handler) ReaderGetProgress(w http.ResponseWriter, r *http.Request) {
 // ReaderSaveProgress guarda e sincroniza o progresso entre o leitor Web, KOReader e marcadores.
 func (h *Handler) ReaderSaveProgress(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	u := h.AuthenticatedUser(r)
+	if u == nil {
+		writeJSONError(w, http.StatusUnauthorized, "Autenticação necessária")
+		return
+	}
 	idStr := r.PathValue("id")
 	if idStr == "" {
 		idStr = r.URL.Query().Get("book_id")
@@ -67,7 +73,7 @@ func (h *Handler) ReaderSaveProgress(w http.ResponseWriter, r *http.Request) {
 
 	bookID, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || bookID <= 0 {
-		http.Error(w, `{"error":"book_id inválido"}`, http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "book_id inválido")
 		return
 	}
 
@@ -78,13 +84,8 @@ func (h *Handler) ReaderSaveProgress(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, `{"error":"dados de requisição inválidos"}`, http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "dados de requisição inválidos")
 		return
-	}
-
-	userID := int64(1)
-	if u := h.CurrentUser(r); u != nil {
-		userID = u.ID
 	}
 
 	device := req.Device
@@ -94,7 +95,7 @@ func (h *Handler) ReaderSaveProgress(w http.ResponseWriter, r *http.Request) {
 
 	now := time.Now().Unix()
 	p := database.KOSyncProgress{
-		UserID:     userID,
+		UserID:     u.ID,
 		Document:   idStr,
 		Progress:   req.Progress,
 		Percentage: req.Percentage,
@@ -106,9 +107,9 @@ func (h *Handler) ReaderSaveProgress(w http.ResponseWriter, r *http.Request) {
 	_ = h.db.UpdateKOSyncProgress(r.Context(), p)
 
 	if req.Percentage >= 99.0 {
-		_ = h.db.BulkSetReadStatus(r.Context(), userID, []int64{bookID}, true)
+		_ = h.db.BulkSetReadStatus(r.Context(), u.ID, []int64{bookID}, true)
 	}
-	_ = h.db.SaveBookmark(r.Context(), bookID, userID, "EPUB", req.Progress)
+	_ = h.db.SaveBookmark(r.Context(), u.ID, bookID, "EPUB", req.Progress)
 
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"status":    "success",
@@ -150,9 +151,12 @@ func (h *Handler) SearchFTS(w http.ResponseWriter, r *http.Request) {
 
 // ReindexFTS indexa os livros EPUB da biblioteca no motor FTS5.
 func (h *Handler) ReindexFTS(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	if h.searchIdx == nil {
-		http.Error(w, `{"error":"motor FTS5 não inicializado"}`, http.StatusInternalServerError)
+		writeJSONError(w, http.StatusInternalServerError, "motor FTS5 não inicializado")
 		return
 	}
 
@@ -182,6 +186,9 @@ func (h *Handler) ReindexFTS(w http.ResponseWriter, r *http.Request) {
 
 // MAMStatus devolve o estado da ligação ao MyAnonamouse (MAM 🐭🧀).
 func (h *Handler) MAMStatus(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	if h.mamClient == nil || !h.mamClient.HasAuth() {
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -208,6 +215,9 @@ func (h *Handler) MAMStatus(w http.ResponseWriter, r *http.Request) {
 
 // MAMConfig guarda a configuração do token mam_id.
 func (h *Handler) MAMConfig(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	var req struct {
 		MamID string `json:"mam_id"`
@@ -229,6 +239,9 @@ func (h *Handler) MAMConfig(w http.ResponseWriter, r *http.Request) {
 
 // MAMSearch pesquisa no catálogo do MyAnonamouse.
 func (h *Handler) MAMSearch(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	if q == "" {
@@ -259,6 +272,9 @@ func (h *Handler) MAMSearch(w http.ResponseWriter, r *http.Request) {
 
 // MAMDownload descarrega o torrent do MAM diretamente para a pasta de ingestão contínua.
 func (h *Handler) MAMDownload(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	idStr := r.PathValue("id")
 	if idStr == "" {
@@ -402,38 +418,59 @@ func (h *Handler) APIGetBooks(w http.ResponseWriter, r *http.Request) {
 	format := strings.TrimSpace(r.URL.Query().Get("format"))
 	readStatus, _ := strconv.Atoi(r.URL.Query().Get("read_status"))
 
-	userID := int64(1)
-	if u := h.CurrentUser(r); u != nil {
+	var userID int64
+	u := h.CurrentUser(r)
+	if u != nil {
 		userID = u.ID
 	}
 
 	// Suporte a estantes inteligentes (magic_1..4) ou customizadas
 	shelfParam := r.URL.Query().Get("shelf")
 	if strings.HasPrefix(shelfParam, "magic_") {
-		magicID, _ := strconv.ParseInt(strings.TrimPrefix(shelfParam, "magic_"), 10, 64)
-		if magicID > 0 {
-			res, err := h.db.GetMagicShelfBooks(r.Context(), magicID, userID, page, limit)
-			if err == nil && res != nil {
-				_ = json.NewEncoder(w).Encode(map[string]any{
-					"total": res.TotalItems,
-					"page":  page,
-					"limit": limit,
-					"items": res.Items,
-				})
-				return
-			}
-		}
-	} else if shelfID, _ := strconv.ParseInt(shelfParam, 10, 64); shelfID > 0 {
-		res, err := h.db.GetShelfBooks(r.Context(), shelfID, userID, sort, page, limit)
-		if err == nil && res != nil {
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"total": res.TotalItems,
-				"page":  page,
-				"limit": limit,
-				"items": res.Items,
-			})
+		magicID, err := strconv.ParseInt(strings.TrimPrefix(shelfParam, "magic_"), 10, 64)
+		if err != nil || magicID <= 0 {
+			writeJSONError(w, http.StatusBadRequest, "ID de estante mágica inválido")
 			return
 		}
+		res, err := h.db.GetMagicShelfBooks(r.Context(), magicID, userID, page, limit)
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"total": res.TotalItems,
+			"page":  page,
+			"limit": limit,
+			"items": res.Items,
+		})
+		return
+	} else if shelfParam != "" {
+		shelfID, err := strconv.ParseInt(shelfParam, 10, 64)
+		if err != nil || shelfID <= 0 {
+			writeJSONError(w, http.StatusBadRequest, "ID de estante inválido")
+			return
+		}
+		shelf, sErr := h.db.GetShelfByID(r.Context(), shelfID)
+		if sErr != nil || shelf == nil {
+			writeJSONError(w, http.StatusNotFound, "Estante não encontrada")
+			return
+		}
+		if !shelf.IsPublic && (u == nil || (!u.IsAdmin && shelf.UserID != u.ID)) {
+			writeJSONError(w, http.StatusForbidden, "Sem permissão para aceder a esta estante")
+			return
+		}
+		res, err := h.db.GetShelfBooks(r.Context(), shelfID, userID, sort, page, limit)
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"total": res.TotalItems,
+			"page":  page,
+			"limit": limit,
+			"items": res.Items,
+		})
+		return
 	}
 
 	filter := database.BookFilter{
@@ -484,6 +521,9 @@ func (h *Handler) APIGetBook(w http.ResponseWriter, r *http.Request) {
 
 // APIStatsOverview fornece métricas em tempo real para o painel de controlo.
 func (h *Handler) APIStatsOverview(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
@@ -548,13 +588,23 @@ func (h *Handler) APIGetFormats(w http.ResponseWriter, r *http.Request) {
 // APIGetShelves devolve estantes personalizadas e estantes mágicas do utilizador.
 func (h *Handler) APIGetShelves(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	userID := int64(1)
-	if u := h.CurrentUser(r); u != nil {
-		userID = u.ID
+	u := h.AuthenticatedUser(r)
+	if u == nil {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"custom": []database.Shelf{},
+			"magic":  []database.MagicShelf{},
+		})
+		return
 	}
 
-	custom, _ := h.db.ListCustomShelves(r.Context(), userID)
-	magic, _ := h.db.ListMagicShelves(r.Context(), userID)
+	custom, _ := h.db.ListCustomShelves(r.Context(), u.ID)
+	magic, _ := h.db.ListMagicShelves(r.Context(), u.ID)
+	if custom == nil {
+		custom = []database.Shelf{}
+	}
+	if magic == nil {
+		magic = []database.MagicShelf{}
+	}
 
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"custom": custom,
@@ -565,23 +615,26 @@ func (h *Handler) APIGetShelves(w http.ResponseWriter, r *http.Request) {
 // APICreateShelf cria uma nova estante personalizada.
 func (h *Handler) APICreateShelf(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	u := h.AuthenticatedUser(r)
+	if u == nil {
+		writeJSONError(w, http.StatusUnauthorized, "Autenticação necessária")
+		return
+	}
 	var req struct {
 		Name     string `json:"name"`
 		IsPublic bool   `json:"is_public"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	if req.Name == "" {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "JSON inválido")
+		return
+	}
+	if strings.TrimSpace(req.Name) == "" {
 		req.Name = "Nova Estante"
 	}
 
-	userID := int64(1)
-	if u := h.CurrentUser(r); u != nil {
-		userID = u.ID
-	}
-
-	id, err := h.db.CreateShelf(r.Context(), userID, req.Name, req.IsPublic)
+	id, err := h.db.CreateShelf(r.Context(), u.ID, req.Name, req.IsPublic)
 	if err != nil {
-		http.Error(w, `{"error":`+strconv.Quote(err.Error())+`}`, http.StatusInternalServerError)
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
@@ -591,14 +644,32 @@ func (h *Handler) APICreateShelf(w http.ResponseWriter, r *http.Request) {
 // APIDeleteShelf apaga uma estante.
 func (h *Handler) APIDeleteShelf(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	u := h.AuthenticatedUser(r)
+	if u == nil {
+		writeJSONError(w, http.StatusUnauthorized, "Autenticação necessária")
+		return
+	}
 	idStr := r.PathValue("id")
 	id, err := strconv.ParseInt(idStr, 10, 64)
-	if err != nil {
-		http.Error(w, `{"error":"ID inválido"}`, http.StatusBadRequest)
+	if err != nil || id <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "ID inválido")
 		return
 	}
 
-	_ = h.db.DeleteShelf(r.Context(), id)
+	shelf, sErr := h.db.GetShelfByID(r.Context(), id)
+	if sErr != nil || shelf == nil {
+		writeJSONError(w, http.StatusNotFound, "Estante não encontrada")
+		return
+	}
+	if !u.IsAdmin && shelf.UserID != u.ID {
+		writeJSONError(w, http.StatusForbidden, "Sem permissão para eliminar esta estante")
+		return
+	}
+
+	if err := h.db.DeleteShelf(r.Context(), id); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"status": "success"})
 }
 
@@ -611,52 +682,59 @@ func (h *Handler) APIBatchBooks(w http.ResponseWriter, r *http.Request) {
 		ShelfID int64   `json:"shelf_id,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.BookIDs) == 0 {
-		http.Error(w, `{"error":"Parâmetros inválidos"}`, http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "Parâmetros inválidos")
 		return
 	}
 
-	userID := int64(1)
-	if u := h.CurrentUser(r); u != nil {
-		userID = u.ID
+	u := h.AuthenticatedUser(r)
+	if u == nil {
+		writeJSONError(w, http.StatusUnauthorized, "Autenticação necessária")
+		return
 	}
-
-	u := h.CurrentUser(r)
-	if req.Action == "delete" {
-		if !auth.HasPermission(u, auth.RoleDeleteBooks) {
-			http.Error(w, `{"error":"Sem permissão para eliminar livros"}`, http.StatusForbidden)
-			return
-		}
-	} else {
-		if u == nil {
-			http.Error(w, `{"error":"Autenticação necessária"}`, http.StatusUnauthorized)
-			return
-		}
+	if req.Action == "delete" && !auth.HasPermission(u, auth.RoleDeleteBooks) {
+		writeJSONError(w, http.StatusForbidden, "Sem permissão para eliminar livros")
+		return
 	}
 
 	switch req.Action {
 	case "mark_read":
-		_ = h.db.BulkSetReadStatus(r.Context(), userID, req.BookIDs, true)
+		_ = h.db.BulkSetReadStatus(r.Context(), u.ID, req.BookIDs, true)
 	case "mark_unread":
-		_ = h.db.BulkSetReadStatus(r.Context(), userID, req.BookIDs, false)
+		_ = h.db.BulkSetReadStatus(r.Context(), u.ID, req.BookIDs, false)
 	case "archive":
-		_ = h.db.BulkSetArchived(r.Context(), userID, req.BookIDs, true)
+		_ = h.db.BulkSetArchived(r.Context(), u.ID, req.BookIDs, true)
 	case "unarchive":
-		_ = h.db.BulkSetArchived(r.Context(), userID, req.BookIDs, false)
+		_ = h.db.BulkSetArchived(r.Context(), u.ID, req.BookIDs, false)
 	case "delete":
 		for _, bid := range req.BookIDs {
 			book, _ := h.db.GetBookByID(r.Context(), bid)
 			_ = h.db.DeleteBook(r.Context(), bid)
 			if book != nil && book.Path != "" {
-				fullPath := filepath.Join(h.booksDir, filepath.FromSlash(book.Path))
-				_ = os.RemoveAll(fullPath)
+				if fullPath, pErr := safeBookPath(h.booksDir, book.Path); pErr == nil {
+					_ = os.RemoveAll(fullPath)
+				}
 			}
 		}
 	case "add_to_shelf":
-		if req.ShelfID > 0 {
-			for _, bid := range req.BookIDs {
-				_ = h.db.AddBookToShelf(r.Context(), req.ShelfID, bid)
-			}
+		if req.ShelfID <= 0 {
+			writeJSONError(w, http.StatusBadRequest, "shelf_id inválido")
+			return
 		}
+		shelf, sErr := h.db.GetShelfByID(r.Context(), req.ShelfID)
+		if sErr != nil || shelf == nil {
+			writeJSONError(w, http.StatusNotFound, "Estante não encontrada")
+			return
+		}
+		if !u.IsAdmin && shelf.UserID != u.ID {
+			writeJSONError(w, http.StatusForbidden, "Sem permissão para alterar esta estante")
+			return
+		}
+		for _, bid := range req.BookIDs {
+			_ = h.db.AddBookToShelf(r.Context(), req.ShelfID, bid)
+		}
+	default:
+		writeJSONError(w, http.StatusBadRequest, "Ação em lote desconhecida")
+		return
 	}
 
 	_ = json.NewEncoder(w).Encode(map[string]any{
@@ -701,6 +779,9 @@ func (h *Handler) APIEditBook(w http.ResponseWriter, r *http.Request) {
 
 // APIGetDuplicates devolve os grupos de duplicados encontrados.
 func (h *Handler) APIGetDuplicates(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	groups, err := h.db.FindDuplicates(r.Context())
 	if err != nil {
@@ -712,8 +793,13 @@ func (h *Handler) APIGetDuplicates(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+var cwaSettingsMu sync.RWMutex
+
 // APIGetCWASettings devolve o estado dos serviços de automação do CWA a partir da configuração persistida.
 func (h *Handler) APIGetCWASettings(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	defaults := map[string]any{
 		"ingest_active":     true,
@@ -732,7 +818,10 @@ func (h *Handler) APIGetCWASettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cfgFile := filepath.Join(h.libraryDir, "cwa_settings.json")
-	if data, err := os.ReadFile(cfgFile); err == nil {
+	cwaSettingsMu.RLock()
+	data, err := os.ReadFile(cfgFile)
+	cwaSettingsMu.RUnlock()
+	if err == nil {
 		var saved map[string]any
 		if json.Unmarshal(data, &saved) == nil {
 			for k, v := range saved {
@@ -746,25 +835,45 @@ func (h *Handler) APIGetCWASettings(w http.ResponseWriter, r *http.Request) {
 // APISaveCWASettings guarda as configurações de automação persistindo em cwa_settings.json.
 func (h *Handler) APISaveCWASettings(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	u := h.CurrentUser(r)
+	u := h.AuthenticatedUser(r)
 	if !auth.HasPermission(u, auth.RoleAdmin) {
-		http.Error(w, `{"error":"Acesso reservado ao Administrador"}`, http.StatusForbidden)
+		writeJSONError(w, http.StatusForbidden, "Acesso reservado ao Administrador")
 		return
 	}
 
 	var body map[string]any
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		http.Error(w, `{"error":"JSON inválido"}`, http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "JSON inválido")
 		return
 	}
 
 	cfgFile := filepath.Join(h.libraryDir, "cwa_settings.json")
 	data, err := json.MarshalIndent(body, "", "  ")
 	if err != nil {
-		http.Error(w, `{"error":"Falha ao serializar configurações"}`, http.StatusInternalServerError)
+		writeJSONError(w, http.StatusInternalServerError, "Falha ao serializar configurações")
 		return
 	}
-	_ = os.WriteFile(cfgFile, data, 0644)
+	cwaSettingsMu.Lock()
+	tmpFile, err := os.CreateTemp(h.libraryDir, "cwa_settings-*.json.tmp")
+	if err == nil {
+		tmpName := tmpFile.Name()
+		_, wErr := tmpFile.Write(data)
+		cErr := tmpFile.Close()
+		if wErr != nil || cErr != nil {
+			_ = os.Remove(tmpName)
+			err = fmt.Errorf("falha ao gravar definições")
+		} else {
+			err = os.Rename(tmpName, cfgFile)
+			if err != nil {
+				_ = os.Remove(tmpName)
+			}
+		}
+	}
+	cwaSettingsMu.Unlock()
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Falha ao gravar definições no disco")
+		return
+	}
 
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"status":  "success",

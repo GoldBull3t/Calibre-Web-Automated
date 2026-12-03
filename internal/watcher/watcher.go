@@ -23,8 +23,49 @@ import (
 	"github.com/google/uuid"
 )
 
+func isPublicIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return false
+	}
+	if ip.String() == "169.254.169.254" {
+		return false
+	}
+	return true
+}
+
 var coverClient = &http.Client{
 	Timeout: 10 * time.Second,
+	Transport: &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+			if err != nil || len(ips) == 0 {
+				return nil, fmt.Errorf("falha na resolução DNS para %s", host)
+			}
+			for _, ipAddr := range ips {
+				if !isPublicIP(ipAddr.IP) {
+					return nil, fmt.Errorf("SSRF bloqueado: IP não público %s", ipAddr.IP.String())
+				}
+			}
+			dialer := &net.Dialer{Timeout: 5 * time.Second}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+		},
+	},
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return fmt.Errorf("demasiados redirecionamentos")
+		}
+		if !isSafeCoverURL(req.URL.String()) {
+			return fmt.Errorf("redirecionamento SSRF bloqueado")
+		}
+		return nil
+	},
 }
 
 func isSafeCoverURL(rawURL string) bool {
@@ -36,17 +77,11 @@ func isSafeCoverURL(rawURL string) bool {
 		return false
 	}
 	host := u.Hostname()
-	if host == "localhost" || strings.EqualFold(host, "localhost.localdomain") {
+	if host == "" || host == "localhost" || strings.EqualFold(host, "localhost.localdomain") {
 		return false
 	}
-	ip := net.ParseIP(host)
-	if ip != nil {
-		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
-			return false
-		}
-		if ip.String() == "169.254.169.254" {
-			return false
-		}
+	if ip := net.ParseIP(host); ip != nil {
+		return isPublicIP(ip)
 	}
 	return true
 }
@@ -62,6 +97,7 @@ var supportedExtensions = map[string]bool{
 	".txt":  true,
 	".fb2":  true,
 	".zip":  true,
+	".rar":  true,
 }
 
 type Watcher struct {
@@ -92,6 +128,12 @@ func (w *Watcher) Start(ctx context.Context) error {
 	}
 
 	if err := os.MkdirAll(w.ingestDir, 0755); err != nil {
+		_ = fsw.Close()
+		return err
+	}
+
+	if err := fsw.Add(w.ingestDir); err != nil {
+		_ = fsw.Close()
 		return err
 	}
 
@@ -122,7 +164,7 @@ func (w *Watcher) Start(ctx context.Context) error {
 		}
 	}()
 
-	return fsw.Add(w.ingestDir)
+	return nil
 }
 
 func (w *Watcher) debounce(filePath string) {
@@ -247,7 +289,12 @@ func (w *Watcher) processFile(srcPath string) error {
 		}
 	}
 
-	return w.db.ExecuteWrite(func(tx *sql.Tx) error {
+	var postBookID int64
+	var postAbsBookDir string
+	var postFinalFilePath string
+	var postHasCover int
+
+	if err := w.db.ExecuteWrite(func(tx *sql.Tx) error {
 		// 1. Obter ou Criar Autor
 		var authorID int64
 		err := tx.QueryRow("SELECT id FROM authors WHERE name = ?", author).Scan(&authorID)
@@ -257,6 +304,8 @@ func (w *Watcher) processFile(srcPath string) error {
 				return fmt.Errorf("erro ao inserir autor: %w", err)
 			}
 			authorID, _ = res.LastInsertId()
+		} else if err != nil {
+			return fmt.Errorf("erro ao consultar autor: %w", err)
 		}
 
 		// 2. Prevenção de duplicados na ingestão: verifica se livro já existe pelo título e autor
@@ -410,82 +459,94 @@ func (w *Watcher) processFile(srcPath string) error {
 			return err
 		}
 
-		// 12. Sanitização Cirúrgica de CSS/HTML e Geração de Kepub
-		if strings.EqualFold(meta.Format, "EPUB") {
-			_, _ = formats.SanitizeEPUB(finalFilePath, finalFilePath)
-
-if w.converterPool != nil {
-				w.converterPool.Submit(func(ctx context.Context) error {
-					kepubPath, errK := formats.GenerateKepub(finalFilePath, absBookDir)
-					if errK == nil && kepubPath != "" {
-						fiK, errStat := os.Stat(kepubPath)
-						if errStat == nil {
-							_ = w.db.ExecuteWrite(func(txK *sql.Tx) error {
-								_, errIns := txK.Exec(`
-									INSERT INTO data (book, format, uncompressed_size, name)
-									VALUES (?, 'KEPUB', ?, ?)
-									ON CONFLICT(book, format) DO NOTHING
-								`, bookID, fiK.Size(), strings.TrimSuffix(filepath.Base(kepubPath), ".kepub.epub"))
-								return errIns
-							})
-						}
-					}
-					return nil
-				})
-			}
-		}
-
-		// 13. Metadados e capa automáticos online se ausentes
-		if hasCover == 0 || meta.Description == "" || len(meta.Tags) == 0 {
-			go func(bID int64, bTitle, bAuthor, targetDir string, needCover, needDesc, needTags bool) {
-				results := metadata.SearchOnline(context.Background(), bTitle+" "+bAuthor)
-				if len(results) == 0 {
-					return
-				}
-				first := results[0]
-				_ = w.db.ExecuteWrite(func(txW *sql.Tx) error {
-					if needDesc && first.Description != "" {
-						_, _ = txW.Exec("INSERT OR REPLACE INTO comments (book, text) VALUES (?, ?)", bID, first.Description)
-					}
-					if needTags && len(first.Tags) > 0 {
-						for _, t := range first.Tags {
-							t = strings.TrimSpace(t)
-							if t == "" {
-								continue
-							}
-							var tID int64
-							if errQ := txW.QueryRow("SELECT id FROM tags WHERE name = ?", t).Scan(&tID); errQ == sql.ErrNoRows {
-								if rT, errI := txW.Exec("INSERT INTO tags (name) VALUES (?)", t); errI == nil {
-									tID, _ = rT.LastInsertId()
-								}
-							}
-							if tID > 0 {
-								_, _ = txW.Exec("INSERT OR IGNORE INTO books_tags_link (book, tag) VALUES (?, ?)", bID, tID)
-							}
-						}
-					}
-					if needCover && first.Cover != "" && isSafeCoverURL(first.Cover) {
-						if resp, err := coverClient.Get(first.Cover); err == nil && resp.StatusCode == 200 {
-							cBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 10*1024*1024))
-							resp.Body.Close()
-							if len(cBytes) > 0 {
-								if optC, errO := formats.OptimizeCoverBytes(cBytes, 1600); errO == nil {
-									cBytes = optC
-								}
-								cPath := filepath.Join(targetDir, "cover.jpg")
-								if os.WriteFile(cPath, cBytes, 0644) == nil {
-									_, _ = txW.Exec("UPDATE books SET has_cover = 1 WHERE id = ?", bID)
-								}
-							}
-						}
-					}
-					return nil
-				})
-			}(bookID, title, author, absBookDir, hasCover == 0, meta.Description == "", len(meta.Tags) == 0)
-		}
-
+		postBookID = bookID
+		postAbsBookDir = absBookDir
+		postFinalFilePath = finalFilePath
+		postHasCover = hasCover
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+
+	if postBookID == 0 {
+		return nil
+	}
+
+	// 12. Sanitização Cirúrgica de CSS/HTML e Geração de Kepub (fora da transação SQLite)
+	if strings.EqualFold(meta.Format, "EPUB") {
+		_, _ = formats.SanitizeEPUB(postFinalFilePath, postFinalFilePath)
+
+		if w.converterPool != nil {
+			w.converterPool.Submit(func(ctx context.Context) error {
+				kepubPath, errK := formats.GenerateKepub(postFinalFilePath, postAbsBookDir)
+				if errK == nil && kepubPath != "" {
+					fiK, errStat := os.Stat(kepubPath)
+					if errStat == nil {
+						_ = w.db.ExecuteWrite(func(txK *sql.Tx) error {
+							_, errIns := txK.Exec(`
+								INSERT INTO data (book, format, uncompressed_size, name)
+								VALUES (?, 'KEPUB', ?, ?)
+								ON CONFLICT(book, format) DO NOTHING
+							`, postBookID, fiK.Size(), strings.TrimSuffix(filepath.Base(kepubPath), ".kepub.epub"))
+							return errIns
+						})
+					}
+				}
+				return nil
+			})
+		}
+	}
+
+	// 13. Metadados e capa automáticos online se ausentes (após commit da transação)
+	if postHasCover == 0 || meta.Description == "" || len(meta.Tags) == 0 {
+		go func(bID int64, bTitle, bAuthor, targetDir string, needCover, needDesc, needTags bool) {
+			results := metadata.SearchOnline(context.Background(), bTitle+" "+bAuthor)
+			if len(results) == 0 {
+				return
+			}
+			first := results[0]
+			_ = w.db.ExecuteWrite(func(txW *sql.Tx) error {
+				if needDesc && first.Description != "" {
+					_, _ = txW.Exec("INSERT OR REPLACE INTO comments (book, text) VALUES (?, ?)", bID, first.Description)
+				}
+				if needTags && len(first.Tags) > 0 {
+					for _, t := range first.Tags {
+						t = strings.TrimSpace(t)
+						if t == "" {
+							continue
+						}
+						var tID int64
+						if errQ := txW.QueryRow("SELECT id FROM tags WHERE name = ?", t).Scan(&tID); errQ == sql.ErrNoRows {
+							if rT, errI := txW.Exec("INSERT INTO tags (name) VALUES (?)", t); errI == nil {
+								tID, _ = rT.LastInsertId()
+							}
+						}
+						if tID > 0 {
+							_, _ = txW.Exec("INSERT OR IGNORE INTO books_tags_link (book, tag) VALUES (?, ?)", bID, tID)
+						}
+					}
+				}
+				if needCover && first.Cover != "" && isSafeCoverURL(first.Cover) {
+					if resp, err := coverClient.Get(first.Cover); err == nil && resp.StatusCode == 200 {
+						cBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 10*1024*1024))
+						resp.Body.Close()
+						if len(cBytes) > 0 {
+							if optC, errO := formats.OptimizeCoverBytes(cBytes, 1600); errO == nil {
+								cBytes = optC
+							}
+							cPath := filepath.Join(targetDir, "cover.jpg")
+							if os.WriteFile(cPath, cBytes, 0644) == nil {
+								_, _ = txW.Exec("UPDATE books SET has_cover = 1 WHERE id = ?", bID)
+							}
+						}
+					}
+				}
+				return nil
+			})
+		}(postBookID, title, author, postAbsBookDir, postHasCover == 0, meta.Description == "", len(meta.Tags) == 0)
+	}
+
+	return nil
 }
 
 func sanitizeName(n string) string {
@@ -494,7 +555,11 @@ func sanitizeName(n string) string {
 	for _, b := range bad {
 		res = strings.ReplaceAll(res, b, "_")
 	}
-	return strings.TrimSpace(res)
+	res = strings.TrimSpace(res)
+	if res == "" || res == "." || res == ".." {
+		return "Unknown"
+	}
+	return res
 }
 
 func moveOrCopy(src, dst string) error {

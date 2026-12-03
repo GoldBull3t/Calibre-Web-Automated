@@ -100,7 +100,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 
 // Profile entrega a página de perfil do utilizador ou processa alterações.
 func (h *Handler) Profile(w http.ResponseWriter, r *http.Request) {
-	u := h.CurrentUser(r)
+	u := h.AuthenticatedUser(r)
 	if u == nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
@@ -186,8 +186,8 @@ func (h *Handler) authenticateKOSync(r *http.Request) *database.User {
 		}
 	}
 
-	// 3. Fallback de sessão
-	if u := h.CurrentUser(r); u != nil {
+	// 3. Fallback de sessão (apenas utilizador autenticado real, exclui Guest)
+	if u := h.AuthenticatedUser(r); u != nil {
 		return u
 	}
 
@@ -309,14 +309,18 @@ func (h *Handler) KOSyncUpdateProgress(w http.ResponseWriter, r *http.Request) {
 		Timestamp:  now,
 	}
 
-	_ = h.db.UpdateKOSyncProgress(r.Context(), p)
+	if err := h.db.UpdateKOSyncProgress(r.Context(), p); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": "Failed to save progress"})
+		return
+	}
 
 	// Se for ID numérico de livro, sincroniza com o estado lido/não lido e marcador
 	if bookID, err := strconv.ParseInt(req.Document, 10, 64); err == nil && bookID > 0 {
 		if pct >= 99.0 {
 			_ = h.db.BulkSetReadStatus(r.Context(), u.ID, []int64{bookID}, true)
 		}
-		_ = h.db.SaveBookmark(r.Context(), bookID, u.ID, "EPUB", req.Progress)
+		_ = h.db.SaveBookmark(r.Context(), u.ID, bookID, "EPUB", req.Progress)
 	}
 
 	_ = json.NewEncoder(w).Encode(map[string]any{
@@ -332,7 +336,12 @@ func (h *Handler) KOSyncCreateUser(w http.ResponseWriter, r *http.Request) {
 		Username string `json:"username"`
 		Password string `json:"password"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": 2003, "message": "Invalid JSON"})
+		return
+	}
+	req.Username = strings.TrimSpace(req.Username)
 	if req.Username == "" || req.Password == "" {
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": 2003, "message": "Missing fields"})
@@ -345,8 +354,20 @@ func (h *Handler) KOSyncCreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(map[string]any{"message": "User registered"})
+	pwdHash, err := auth.HashPassword(req.Password)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": 2004, "message": "Failed to hash password"})
+		return
+	}
+	if _, err := h.db.CreateUser(r.Context(), req.Username, "", pwdHash, auth.RoleViewer|auth.RoleDownload); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": 2004, "message": "Failed to create user"})
+		return
+	}
+
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(map[string]any{"username": req.Username, "message": "User registered"})
 }
 
 // KOSync despacha chamadas universais para /kosync e /kosync/{path...}.
@@ -428,22 +449,23 @@ func (h *Handler) KoboInitialization(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) KoboProfile(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	u := h.authenticateKobo(r)
-	userID := int64(1)
-	userEmail := "reader@calibre-web.local"
+	if u == nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": "Unauthorized"})
+		return
+	}
+	userEmail := u.Email
+	if userEmail == "" {
+		userEmail = "reader@calibre-web.local"
+	}
 	token := r.PathValue("token")
 	if token == "" {
 		token = "user-key"
 	}
-	if u != nil {
-		userID = u.ID
-		if u.Email != "" {
-			userEmail = u.Email
-		}
-	}
 
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"UserKey":   token,
-		"UserId":    fmt.Sprintf("%d", userID),
+		"UserId":    fmt.Sprintf("%d", u.ID),
 		"UserEmail": userEmail,
 	})
 }
@@ -458,10 +480,12 @@ func (h *Handler) KoboAnalytics(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) KoboSync(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	u := h.authenticateKobo(r)
-	var userID int64
-	if u != nil {
-		userID = u.ID
+	if u == nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": "Unauthorized"})
+		return
 	}
+	userID := u.ID
 
 	scheme := "http"
 	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
@@ -554,6 +578,12 @@ func (h *Handler) KoboCover(w http.ResponseWriter, r *http.Request) {
 
 // KoboDownload serve o arquivo do livro no formato solicitado pelo Kobo.
 func (h *Handler) KoboDownload(w http.ResponseWriter, r *http.Request) {
+	u := h.authenticateKobo(r)
+	if u == nil {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	r = r.WithContext(auth.WithUser(r.Context(), u))
 	h.DownloadBook(w, r)
 }
 
@@ -604,7 +634,7 @@ func (h *Handler) KoboReadingState(w http.ResponseWriter, r *http.Request) {
 // GenerateKoboAuthToken cria e retorna o token de autenticação e URL do Kobo para o utilizador.
 func (h *Handler) GenerateKoboAuthToken(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	u := h.CurrentUser(r)
+	u := h.AuthenticatedUser(r)
 	if u == nil {
 		w.WriteHeader(http.StatusUnauthorized)
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": "Unauthorized"})

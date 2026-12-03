@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -68,8 +69,68 @@ func (h *Handler) Stats(w http.ResponseWriter, r *http.Request) {
 	_ = h.statsTpl.ExecuteWriter(ctx, w)
 }
 
+func (h *Handler) requireAdmin(w http.ResponseWriter, r *http.Request) (*database.User, bool) {
+	u := h.AuthenticatedUser(r)
+	if !auth.HasPermission(u, auth.RoleAdmin) {
+		if strings.HasPrefix(r.URL.Path, "/api/") || strings.Contains(r.Header.Get("Accept"), "application/json") || r.Method == http.MethodPost {
+			writeJSONError(w, http.StatusForbidden, "Acesso reservado ao Administrador")
+		} else {
+			http.Error(w, "Acesso reservado ao Administrador", http.StatusForbidden)
+		}
+		return nil, false
+	}
+	return u, true
+}
+
+func selectDuplicateResolution(books []database.BookDetails, strategy string) (database.BookDetails, []database.BookDetails) {
+	keptIdx := 0
+	switch strings.ToLower(strategy) {
+	case "oldest":
+		for i := 1; i < len(books); i++ {
+			if books[i].ID < books[keptIdx].ID {
+				keptIdx = i
+			}
+		}
+	case "most_metadata":
+		score := func(b database.BookDetails) int {
+			s := len(b.Authors)*2 + len(b.Tags) + len(b.Formats)*3 + len(b.Identifiers)*2
+			if b.HasCover {
+				s += 5
+			}
+			if len(b.Comment) > 20 {
+				s += 4
+			}
+			return s
+		}
+		bestScore := score(books[0])
+		for i := 1; i < len(books); i++ {
+			if sc := score(books[i]); sc > bestScore {
+				bestScore = sc
+				keptIdx = i
+			}
+		}
+	default: // "newest" ou "merge"
+		for i := 1; i < len(books); i++ {
+			if books[i].ID > books[keptIdx].ID {
+				keptIdx = i
+			}
+		}
+	}
+	kept := books[keptIdx]
+	deleted := make([]database.BookDetails, 0, len(books)-1)
+	for i, b := range books {
+		if i != keptIdx {
+			deleted = append(deleted, b)
+		}
+	}
+	return kept, deleted
+}
+
 // Duplicates entrega o painel de verificação e resolução de livros duplicados.
 func (h *Handler) Duplicates(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	groups, _ := h.db.FindDuplicates(r.Context())
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = h.duplicatesTpl.ExecuteWriter(pongo2.Context{
@@ -80,6 +141,9 @@ func (h *Handler) Duplicates(w http.ResponseWriter, r *http.Request) {
 
 // TriggerDuplicateScan executa a verificação algorítmica de duplicados.
 func (h *Handler) TriggerDuplicateScan(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	groups, _ := h.db.FindDuplicates(r.Context())
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
@@ -91,12 +155,18 @@ func (h *Handler) TriggerDuplicateScan(w http.ResponseWriter, r *http.Request) {
 
 // DismissDuplicateSetupNotice descarta a notificação de configuração de duplicados.
 func (h *Handler) DismissDuplicateSetupNotice(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
 }
 
 // DuplicateStatus devolve o estado atual da verificação de duplicados.
 func (h *Handler) DuplicateStatus(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	groups, _ := h.db.FindDuplicates(r.Context())
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
@@ -108,6 +178,11 @@ func (h *Handler) DuplicateStatus(w http.ResponseWriter, r *http.Request) {
 // DismissDuplicate descarta ou reativa um grupo de duplicados.
 func (h *Handler) DismissDuplicate(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	u := h.AuthenticatedUser(r)
+	if !auth.HasPermission(u, auth.RoleEdit) {
+		writeJSONError(w, http.StatusForbidden, "Sem permissão para gerir duplicados")
+		return
+	}
 	groupHash := r.PathValue("group_hash")
 	if groupHash == "" {
 		parts := strings.Split(r.URL.Path, "/")
@@ -116,23 +191,21 @@ func (h *Handler) DismissDuplicate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	userID := int64(1)
-	if u := h.CurrentUser(r); u != nil {
-		userID = u.ID
-	}
-
 	if strings.Contains(r.URL.Path, "/undismiss/") {
-		_ = h.db.UndismissDuplicateGroup(r.Context(), userID, groupHash)
+		_ = h.db.UndismissDuplicateGroup(r.Context(), u.ID, groupHash)
 		_ = json.NewEncoder(w).Encode(map[string]any{"status": "undismissed", "success": true})
 		return
 	}
 
-	_ = h.db.DismissDuplicateGroup(r.Context(), userID, groupHash)
+	_ = h.db.DismissDuplicateGroup(r.Context(), u.ID, groupHash)
 	_ = json.NewEncoder(w).Encode(map[string]any{"status": "dismissed", "success": true})
 }
 
 // PreviewResolution simula a resolução de duplicados segundo a estratégia escolhida.
 func (h *Handler) PreviewResolution(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	var req struct {
 		Strategy string `json:"strategy"`
@@ -156,8 +229,7 @@ func (h *Handler) PreviewResolution(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		keptBook := g.Books[0]
-		deletedBooks := g.Books[1:]
+		keptBook, deletedBooks := selectDuplicateResolution(g.Books, req.Strategy)
 		totalDeleted += len(deletedBooks)
 
 		previews = append(previews, map[string]any{
@@ -180,9 +252,9 @@ func (h *Handler) PreviewResolution(w http.ResponseWriter, r *http.Request) {
 // ExecuteResolution executa a resolução de duplicados unindo formatos e limpando órfãos.
 func (h *Handler) ExecuteResolution(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	u := h.CurrentUser(r)
-	if !auth.HasPermission(u, auth.RoleEdit) {
-		http.Error(w, `{"error":"Sem permissão para resolver duplicados"}`, http.StatusForbidden)
+	u := h.AuthenticatedUser(r)
+	if !auth.HasPermission(u, auth.RoleDeleteBooks) {
+		writeJSONError(w, http.StatusForbidden, "Sem permissão para eliminar/resolver duplicados")
 		return
 	}
 
@@ -230,12 +302,12 @@ func (h *Handler) ExecuteResolution(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		keptID := g.Books[0].ID
-		sourceIDs := make([]int64, 0, len(g.Books)-1)
-		for _, dup := range g.Books[1:] {
+		keptBook, deletedBooks := selectDuplicateResolution(g.Books, req.Strategy)
+		sourceIDs := make([]int64, 0, len(deletedBooks))
+		for _, dup := range deletedBooks {
 			sourceIDs = append(sourceIDs, dup.ID)
 		}
-		if err := h.db.MergeBookRecords(r.Context(), keptID, sourceIDs, h.booksDir); err == nil {
+		if err := h.db.MergeBookRecords(r.Context(), keptBook.ID, sourceIDs, h.booksDir); err == nil {
 			deletedCount += len(sourceIDs)
 			keptCount++
 			resolvedCount++
@@ -253,9 +325,11 @@ func (h *Handler) ExecuteResolution(w http.ResponseWriter, r *http.Request) {
 
 // CWASettings entrega as configurações do CWA.
 func (h *Handler) CWASettings(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	if r.Method == http.MethodPost {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "message": "Settings saved"})
+		h.APISaveCWASettings(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -265,20 +339,30 @@ func (h *Handler) CWASettings(w http.ResponseWriter, r *http.Request) {
 // CWASwitchTheme alterna o tema visual CaliBlur.
 func (h *Handler) CWASwitchTheme(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
-		Name:   "theme",
-		Value:  "caliBlur",
-		Path:   "/",
-		MaxAge: 365 * 24 * 3600,
+		Name:     "theme",
+		Value:    "caliBlur",
+		Path:     "/",
+		MaxAge:   365 * 24 * 3600,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
 	})
 	ref := r.Header.Get("Referer")
-	if ref == "" {
-		ref = "/"
+	target := "/"
+	if ref != "" {
+		if strings.HasPrefix(ref, "/") && !strings.HasPrefix(ref, "//") {
+			target = ref
+		} else if u, err := url.Parse(ref); err == nil && u.Host == r.Host && u.Path != "" {
+			target = u.RequestURI()
+		}
 	}
-	http.Redirect(w, r, ref, http.StatusSeeOther)
+	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
 // LibraryRefresh responde a chamadas AJAX de refresh da biblioteca.
 func (h *Handler) LibraryRefresh(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"message": "Library refresh completed.",
@@ -328,36 +412,54 @@ func (h *Handler) CWAScheduledCancel(w http.ResponseWriter, r *http.Request) {
 
 // CWAConvertLibraryOverview entrega visão geral do conversor de biblioteca.
 func (h *Handler) CWAConvertLibraryOverview(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = h.cwaConvertTpl.ExecuteWriter(pongo2.Context{}, w)
 }
 
 // CWAConvertLibraryStart inicia conversão em lote.
 func (h *Handler) CWAConvertLibraryStart(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"status": "started"})
 }
 
 // ConvertLibraryCancel cancela conversão.
 func (h *Handler) ConvertLibraryCancel(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"status": "cancelled"})
 }
 
 // ConvertLibraryStatus devolve estado da conversão.
 func (h *Handler) ConvertLibraryStatus(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"status": "idle", "progress": 100})
 }
 
 // CWAEpubFixerOverview entrega visão geral do reparador de EPUB.
 func (h *Handler) CWAEpubFixerOverview(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = h.cwaFixerTpl.ExecuteWriter(pongo2.Context{}, w)
 }
 
 // CWAEpubFixerStart inicia reparação de EPUBs.
 func (h *Handler) CWAEpubFixerStart(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 
 	// Verifica se foi solicitado um livro específico
@@ -379,12 +481,13 @@ func (h *Handler) CWAEpubFixerStart(w http.ResponseWriter, r *http.Request) {
 	if bookID > 0 {
 		b, err := h.db.GetBookByID(r.Context(), bookID)
 		if err == nil && b != nil {
-			dir := filepath.Join(h.booksDir, b.Path)
-			entries, _ := os.ReadDir(dir)
-			for _, e := range entries {
-				if strings.HasSuffix(strings.ToLower(e.Name()), ".epub") {
-					fixes, _ := formats.FixEPUB(filepath.Join(dir, e.Name()))
-					totalFixed += fixes
+			if dir, pErr := safeBookPath(h.booksDir, b.Path); pErr == nil {
+				entries, _ := os.ReadDir(dir)
+				for _, e := range entries {
+					if strings.HasSuffix(strings.ToLower(e.Name()), ".epub") {
+						fixes, _ := formats.FixEPUB(filepath.Join(dir, e.Name()))
+						totalFixed += fixes
+					}
 				}
 			}
 		}
@@ -393,12 +496,13 @@ func (h *Handler) CWAEpubFixerStart(w http.ResponseWriter, r *http.Request) {
 		res, err := h.db.ListBooks(r.Context(), database.BookFilter{Page: 1, PageSize: 500})
 		if err == nil {
 			for _, b := range res.Items {
-				dir := filepath.Join(h.booksDir, b.Path)
-				entries, _ := os.ReadDir(dir)
-				for _, e := range entries {
-					if strings.HasSuffix(strings.ToLower(e.Name()), ".epub") {
-						fixes, _ := formats.FixEPUB(filepath.Join(dir, e.Name()))
-						totalFixed += fixes
+				if dir, pErr := safeBookPath(h.booksDir, b.Path); pErr == nil {
+					entries, _ := os.ReadDir(dir)
+					for _, e := range entries {
+						if strings.HasSuffix(strings.ToLower(e.Name()), ".epub") {
+							fixes, _ := formats.FixEPUB(filepath.Join(dir, e.Name()))
+							totalFixed += fixes
+						}
 					}
 				}
 			}
@@ -414,12 +518,18 @@ func (h *Handler) CWAEpubFixerStart(w http.ResponseWriter, r *http.Request) {
 
 // EpubFixerCancel cancela reparação de EPUB.
 func (h *Handler) EpubFixerCancel(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"status": "cancelled"})
 }
 
 // EpubFixerStatus devolve estado do reparador de EPUB.
 func (h *Handler) EpubFixerStatus(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"status": "idle", "progress": 100})
 }
@@ -433,7 +543,7 @@ func (h *Handler) CWAStatsExportCSV(w http.ResponseWriter, r *http.Request) {
 
 	stats, _ := h.db.GetLibraryStats(r.Context())
 
-	filename := fmt.Sprintf("cwa_stats_%s.csv", tabName)
+	filename := sanitizeDispositionName(fmt.Sprintf("cwa_stats_%s.csv", tabName))
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", filename))
 
@@ -485,12 +595,18 @@ func (h *Handler) MetadataProvider(w http.ResponseWriter, r *http.Request) {
 
 // MetadataProviderChange altera as preferências de provedores de metadados.
 func (h *Handler) MetadataProviderChange(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
 }
 
 // CWAStatsDebug devolve informações de depuração do CWA.
 func (h *Handler) CWAStatsDebug(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"debug": "enabled",
@@ -500,12 +616,18 @@ func (h *Handler) CWAStatsDebug(w http.ResponseWriter, r *http.Request) {
 
 // CWALogRead lê o ficheiro de log indicado.
 func (h *Handler) CWALogRead(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = w.Write([]byte("Calibre-Web Automated running smoothly in Go.\n"))
 }
 
 // CWALogDownload descarrega o ficheiro de log indicado.
 func (h *Handler) CWALogDownload(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", "attachment; filename=\"cwa.log\"")
 	_, _ = w.Write([]byte("Calibre-Web Automated running smoothly in Go.\n"))
@@ -513,6 +635,9 @@ func (h *Handler) CWALogDownload(w http.ResponseWriter, r *http.Request) {
 
 // MetadataHardcoverFetch busca o ID do Hardcover.app para um livro específico e grava na base de dados.
 func (h *Handler) MetadataHardcoverFetch(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	idStr := r.PathValue("book_id")
 	bookID, err := strconv.ParseInt(idStr, 10, 64)
@@ -555,6 +680,9 @@ func (h *Handler) MetadataHardcoverFetch(w http.ResponseWriter, r *http.Request)
 
 // CWAHardcoverFetchAll processa em segundo plano a busca de Hardcover IDs para todos os livros que não o possuem.
 func (h *Handler) CWAHardcoverFetchAll(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	books, err := h.db.GetBooksMissingIdentifier(r.Context(), "hardcover", 100)
 	if err != nil {

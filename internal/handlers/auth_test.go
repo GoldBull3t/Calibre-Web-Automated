@@ -359,6 +359,7 @@ func TestDuplicateResolutionAndDismissal(t *testing.T) {
 	// 1. Preview da resolução
 	reqPrev := httptest.NewRequest(http.MethodPost, "/duplicates/preview-resolution", strings.NewReader(`{"strategy":"newest"}`))
 	reqPrev.Header.Set("Content-Type", "application/json")
+	reqPrev.AddCookie(adminCookie)
 	wPrev := httptest.NewRecorder()
 	h.PreviewResolution(wPrev, reqPrev)
 	if wPrev.Code != http.StatusOK {
@@ -373,6 +374,7 @@ func TestDuplicateResolutionAndDismissal(t *testing.T) {
 	// 2. Dismiss de duplicado
 	reqDismiss := httptest.NewRequest(http.MethodPost, "/duplicates/dismiss/grp_test_hash", nil)
 	reqDismiss.SetPathValue("group_hash", "grp_test_hash")
+	reqDismiss.AddCookie(adminCookie)
 	wDismiss := httptest.NewRecorder()
 	h.DismissDuplicate(wDismiss, reqDismiss)
 	if wDismiss.Code != http.StatusOK {
@@ -382,6 +384,7 @@ func TestDuplicateResolutionAndDismissal(t *testing.T) {
 	// 3. Undismiss de duplicado
 	reqUndismiss := httptest.NewRequest(http.MethodPost, "/duplicates/undismiss/grp_test_hash", nil)
 	reqUndismiss.SetPathValue("group_hash", "grp_test_hash")
+	reqUndismiss.AddCookie(adminCookie)
 	wUndismiss := httptest.NewRecorder()
 	h.DismissDuplicate(wUndismiss, reqUndismiss)
 	if wUndismiss.Code != http.StatusOK {
@@ -525,11 +528,16 @@ func TestAjaxCheckUpdate(t *testing.T) {
 }
 
 func TestHardcoverHandlers(t *testing.T) {
-	_, h, cleanup := setupTestDB(t)
+	db, h, cleanup := setupTestDB(t)
 	defer cleanup()
+
+	sess := "test-admin-hc-sess"
+	_ = db.CreateUserSession(context.Background(), 1, sess)
+	adminCookie := &http.Cookie{Name: "session", Value: sess}
 
 	// 1. Iniciar processamento geral
 	reqAll := httptest.NewRequest(http.MethodPost, "/cwa-hardcover-fetch/start", nil)
+	reqAll.AddCookie(adminCookie)
 	wAll := httptest.NewRecorder()
 	h.CWAHardcoverFetchAll(wAll, reqAll)
 	if wAll.Code != http.StatusOK {
@@ -539,6 +547,7 @@ func TestHardcoverHandlers(t *testing.T) {
 	// 2. Livro único
 	reqSingle := httptest.NewRequest(http.MethodPost, "/metadata/hardcover/1", nil)
 	reqSingle.SetPathValue("book_id", "1")
+	reqSingle.AddCookie(adminCookie)
 	wSingle := httptest.NewRecorder()
 	h.MetadataHardcoverFetch(wSingle, reqSingle)
 	// Como o livro 1 pode não existir na base limpa, espera 404 gracioso ou status not_found

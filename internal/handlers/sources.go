@@ -92,11 +92,15 @@ func (h *Handler) SourcesSearch(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, "pesquisa demasiado curta", http.StatusBadRequest)
 		return
 	}
+	res := h.sourcesMgr.Search(r.Context(), q, r.URL.Query().Get("source"))
+	for i := range res.Results {
+		res.Results[i].InLibrary = h.db.HasBookTitle(r.Context(), res.Results[i].Title)
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(h.sourcesMgr.Search(r.Context(), q, r.URL.Query().Get("source")))
+	_ = json.NewEncoder(w).Encode(res)
 }
 
-// SourcesDownload descarrega um livro de uma fonte para a pasta de ingestão.
+// SourcesDownload descarrega um livro de uma fonte para a pasta de ingestão (síncrono ou em fila assíncrona).
 func (h *Handler) SourcesDownload(w http.ResponseWriter, r *http.Request) {
 	if !auth.HasPermission(h.CurrentUser(r), auth.RoleDownload) {
 		jsonErr(w, "Sem permissão de download", http.StatusForbidden)
@@ -105,9 +109,23 @@ func (h *Handler) SourcesDownload(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Source string `json:"source"`
 		ID     string `json:"id"`
+		Title  string `json:"title"`
+		Format string `json:"format"`
+		Async  bool   `json:"async"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil || req.Source == "" || req.ID == "" {
 		jsonErr(w, "source e id são obrigatórios", http.StatusBadRequest)
+		return
+	}
+	if req.Async && h.dlQueue != nil {
+		job := h.dlQueue.Enqueue(req.Source, req.ID, req.Title, req.Format)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":  "queued",
+			"message": "Livro adicionado à fila de download.",
+			"job":     job,
+		})
 		return
 	}
 	path, err := h.sourcesMgr.DownloadToDir(r.Context(), req.Source, req.ID, h.ingestDir)
@@ -121,6 +139,60 @@ func (h *Handler) SourcesDownload(w http.ResponseWriter, r *http.Request) {
 		"message": "Livro descarregado para a pasta de ingestão contínua com sucesso.",
 		"file":    path,
 	})
+}
+
+// SourcesQueue devolve o estado atual da fila de downloads assíncrona.
+func (h *Handler) SourcesQueue(w http.ResponseWriter, r *http.Request) {
+	if !auth.HasPermission(h.CurrentUser(r), auth.RoleDownload) {
+		jsonErr(w, "Sem permissão", http.StatusForbidden)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"jobs": h.dlQueue.List(),
+	})
+}
+
+// SourcesZLibLogin autentica diretamente no Z-Library via email e password e guarda os cookies.
+func (h *Handler) SourcesZLibLogin(w http.ResponseWriter, r *http.Request) {
+	if !auth.HasPermission(h.AuthenticatedUser(r), auth.RoleAdmin) {
+		jsonErr(w, "Acesso reservado ao Administrador", http.StatusForbidden)
+		return
+	}
+	var req struct {
+		BaseURL  string `json:"base_url"`
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		jsonErr(w, "pedido inválido", http.StatusBadRequest)
+		return
+	}
+	if err := h.sourcesMgr.ZLibraryLogin(r.Context(), req.BaseURL, req.Email, req.Password); err != nil {
+		jsonErr(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status":  "success",
+		"message": "Autenticado no Z-Library com sucesso! Cookies guardados.",
+		"sources": h.sourcesMgr.List(),
+	})
+}
+
+// SourcesZLibQuota devolve a quota diária restante da conta Z-Library configurada.
+func (h *Handler) SourcesZLibQuota(w http.ResponseWriter, r *http.Request) {
+	if !auth.HasPermission(h.CurrentUser(r), auth.RoleDownload) {
+		jsonErr(w, "Sem permissão", http.StatusForbidden)
+		return
+	}
+	q, err := h.sourcesMgr.GetZLibraryQuota(r.Context())
+	if err != nil {
+		jsonErr(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(q)
 }
 
 // CWASources renderiza o Centro de Fontes de Livros nativo com o design CWA 2026.

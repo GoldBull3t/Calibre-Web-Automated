@@ -92,6 +92,7 @@ type Shelf struct {
 	ID        int64  `json:"id"`
 	Name      string `json:"name"`
 	IsPublic  bool   `json:"is_public"`
+	UserID    int64  `json:"user_id"`
 	BookCount int    `json:"book_count"`
 }
 
@@ -120,18 +121,18 @@ type TaskItem struct {
 
 // BookEditForm contém os metadados a atualizar na edição de um livro.
 type BookEditForm struct {
-	Title       string
-	TitleSort   string
-	Authors     []string
-	AuthorSort  string
-	Series      string
-	SeriesIndex float64
-	Tags        []string
-	Publishers  []string
-	Languages   []string
-	Rating      int
-	Comment     string
-	Identifiers map[string]string
+	Title       string            `json:"title"`
+	TitleSort   string            `json:"title_sort"`
+	Authors     []string          `json:"authors"`
+	AuthorSort  string            `json:"author_sort"`
+	Series      string            `json:"series"`
+	SeriesIndex float64           `json:"series_index"`
+	Tags        []string          `json:"tags"`
+	Publishers  []string          `json:"publishers"`
+	Languages   []string          `json:"languages"`
+	Rating      int               `json:"rating"`
+	Comment     string            `json:"comment"`
+	Identifiers map[string]string `json:"identifiers"`
 }
 
 // DuplicateGroup representa um grupo de livros potencialmente duplicados com percentagem de confiança.

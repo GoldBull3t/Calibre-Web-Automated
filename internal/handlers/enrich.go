@@ -91,9 +91,10 @@ func (h *Handler) APIEnrichApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 1024*1024)
 	var payload EnrichApplyPayload
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-		http.Error(w, `{"error":"JSON inválido"}`, http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "JSON inválido")
 		return
 	}
 
@@ -357,21 +358,37 @@ func (h *Handler) APICleanLibraryMetadata(w http.ResponseWriter, r *http.Request
 	})
 }
 
+func isSafeCoverIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return false
+	}
+	if ip.String() == "169.254.169.254" {
+		return false
+	}
+	return true
+}
+
 func isSafeCoverURL(rawURL string) bool {
 	u, err := url.Parse(rawURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return false
 	}
 	hostname := strings.ToLower(u.Hostname())
-	if hostname == "localhost" || strings.HasSuffix(hostname, ".local") {
+	if hostname == "" || hostname == "localhost" || strings.HasSuffix(hostname, ".local") {
 		return false
 	}
+	if ip := net.ParseIP(hostname); ip != nil {
+		return isSafeCoverIP(ip)
+	}
 	ips, err := net.LookupIP(hostname)
-	if err != nil {
+	if err != nil || len(ips) == 0 {
 		return false
 	}
 	for _, ip := range ips {
-		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+		if !isSafeCoverIP(ip) {
 			return false
 		}
 	}
@@ -384,7 +401,37 @@ func (h *Handler) downloadAndSaveCover(ctx context.Context, bookID int64, bookRe
 		return fmt.Errorf("URL rejeitado por motivos de segurança (SSRF protection)")
 	}
 
-	client := &http.Client{Timeout: 12 * time.Second}
+	client := &http.Client{
+		Timeout: 12 * time.Second,
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				host, port, err := net.SplitHostPort(addr)
+				if err != nil {
+					return nil, err
+				}
+				ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+				if err != nil || len(ips) == 0 {
+					return nil, fmt.Errorf("falha na resolução DNS para %s", host)
+				}
+				for _, ipAddr := range ips {
+					if !isSafeCoverIP(ipAddr.IP) {
+						return nil, fmt.Errorf("SSRF bloqueado: IP não público")
+					}
+				}
+				dialer := &net.Dialer{Timeout: 5 * time.Second}
+				return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+			},
+		},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("demasiados redirecionamentos")
+			}
+			if !isSafeCoverURL(req.URL.String()) {
+				return fmt.Errorf("redirecionamento SSRF bloqueado")
+			}
+			return nil
+		},
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, coverURL, nil)
 	if err != nil {
 		return err

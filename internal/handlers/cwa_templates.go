@@ -302,17 +302,18 @@ const cwaSettingsHTML = `<!DOCTYPE html>
     <script src="/static/js/libs/bootstrap.min.js"></script>
     <script>
     function saveSettings() {
-        fetch('/cwa-settings', {
+        fetch('/api/cwa/settings', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({
-                enable_ingest: document.getElementById('enable_ingest').checked,
-                enable_conversion: document.getElementById('enable_conversion').checked,
+                ingest_active: document.getElementById('enable_ingest').checked,
+                converter_active: document.getElementById('enable_conversion').checked,
                 enable_enforce: document.getElementById('enable_enforce').checked,
-                enable_epub_fixer: document.getElementById('enable_epub_fixer').checked,
+                fixer_active: document.getElementById('enable_epub_fixer').checked,
                 target_format: document.getElementById('target_format').value
             })
         }).then(r => {
+            if (!r.ok) return;
             const el = document.getElementById('save-alert');
             el.style.display = 'flex';
             setTimeout(() => { el.style.display = 'none'; }, 3000);
@@ -471,11 +472,12 @@ const cwaConvertHTML = `<!DOCTYPE html>
         document.getElementById('convert-progress-bar-wrap').style.display = 'block';
         document.getElementById('convert-terminal').style.display = 'block';
         document.getElementById('convert-status-text').innerText = 'Status: Running conversion...';
-        fetch('/cwa-convert-library-start')
+        const target = document.getElementById('convert_target') ? document.getElementById('convert_target').value : 'epub';
+        fetch('/api/convert/start?target_format=' + encodeURIComponent(target), { method: 'POST' })
             .then(r => r.json())
             .then(d => {
-                document.getElementById('convert-status-text').innerText = 'Status: ' + (d.message || 'Completed');
-                document.getElementById('convert-terminal').innerText += '\n[CWA] ' + (d.message || 'Job finished');
+                document.getElementById('convert-status-text').innerText = 'Status: ' + (d.message || d.status || 'Completed');
+                document.getElementById('convert-terminal').innerText += '\n[CWA] ' + (d.message || d.status || 'Job finished');
             });
     }
     function cancelConvert() {
@@ -646,14 +648,14 @@ const cwaFixerHTML = `<!DOCTYPE html>
     function fixSingleBook() {
         const id = document.getElementById('single_book_id').value;
         if (!id) return alert('Please enter a book ID.');
-        fetch('/cwa-epub-fixer-start?book_id=' + id)
+        fetch('/api/fixer/start?book_id=' + encodeURIComponent(id), { method: 'POST' })
             .then(r => r.json())
             .then(d => alert(d.message || 'Fixed!'));
     }
     function startFullScan() {
         document.getElementById('fixer-progress-bar-wrap').style.display = 'block';
         document.getElementById('fixer-status-text').innerText = 'Status: Fixing library EPUBs...';
-        fetch('/cwa-epub-fixer-start')
+        fetch('/api/fixer/start', { method: 'POST' })
             .then(r => r.json())
             .then(d => {
                 document.getElementById('fixer-progress-bar-wrap').style.display = 'none';
@@ -662,7 +664,7 @@ const cwaFixerHTML = `<!DOCTYPE html>
             });
     }
     function cancelFixer() {
-        fetch('/epub-fixer-cancel').then(() => {
+        fetch('/epub-fixer-cancel', { method: 'POST' }).then(() => {
             document.getElementById('fixer-progress-bar-wrap').style.display = 'none';
             document.getElementById('fixer-status-text').innerText = 'Status: Cancelled';
         });
@@ -1013,14 +1015,15 @@ const cwaSourcesHTML = `<!DOCTYPE html>
                 }
                 const $tb = $('#results-tbody').empty();
                 items.forEach((r, idx) => {
-                    const coverHtml = r.cover ? '<img src="' + r.cover + '" class="cwa-book-thumb">' : '<div class="cwa-thumb-ph">📖</div>';
+                    const safeCover = (r.cover && /^https?:\/\//i.test(r.cover)) ? escapeHtml(r.cover) : '';
+                    const coverHtml = safeCover ? '<img src="' + safeCover + '" class="cwa-book-thumb">' : '<div class="cwa-thumb-ph">📖</div>';
                     const row = $('<tr>')
                         .append($('<td>').html(coverHtml))
                         .append($('<td>').html('<div style="font-weight:600;color:#fff;">' + escapeHtml(r.title) + '</div><div style="font-size:12px;color:#94a3b8;">' + escapeHtml(r.author || 'Unknown author') + '</div>'))
                         .append($('<td>').html('<span class="cwa-badge cwa-badge-info">' + escapeHtml(r.source) + '</span>'))
-                        .append($('<td>').html('<span style="font-family:monospace;font-size:12px;">' + (r.format || 'EPUB').toUpperCase() + '</span>'))
-                        .append($('<td>').html('<span style="font-family:monospace;font-size:12px;">' + (r.year || '—') + '</span>'))
-                        .append($('<td>').html('<span style="font-family:monospace;font-size:12px;">' + (r.size || '—') + '</span>'))
+                        .append($('<td>').html('<span style="font-family:monospace;font-size:12px;">' + escapeHtml((r.format || 'EPUB').toUpperCase()) + '</span>'))
+                        .append($('<td>').html('<span style="font-family:monospace;font-size:12px;">' + escapeHtml(r.year || '—') + '</span>'))
+                        .append($('<td>').html('<span style="font-family:monospace;font-size:12px;">' + escapeHtml(r.size || '—') + '</span>'))
                         .append($('<td style="text-align:right;">').html('<button type="button" class="btn btn-primary btn-sm btn-dl" data-idx="' + idx + '"><span class="glyphicon glyphicon-download-alt"></span> Ingest</button>'));
                     
                     row.find('.btn-dl').on('click', function() {

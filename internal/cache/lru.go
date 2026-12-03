@@ -38,7 +38,9 @@ func (c *ByteLRUCache) Get(key string) ([]byte, string, bool) {
 	if elem, ok := c.items[key]; ok {
 		c.evictList.MoveToFront(elem)
 		entry := elem.Value.(*cacheEntry)
-		return entry.data, entry.mimeType, true
+		cp := make([]byte, len(entry.data))
+		copy(cp, entry.data)
+		return cp, entry.mimeType, true
 	}
 	return nil, "", false
 }

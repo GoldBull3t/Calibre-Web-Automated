@@ -43,6 +43,12 @@ func (h *Handler) AdvSearch(w http.ResponseWriter, r *http.Request) {
 	tagID, _ := strconv.ParseInt(r.FormValue("tag"), 10, 64)
 	format := strings.TrimSpace(r.FormValue("format"))
 
+	u := h.CurrentUser(r)
+	var uid int64
+	if u != nil {
+		uid = u.ID
+	}
+
 	res, err := h.db.ListBooks(r.Context(), database.BookFilter{
 		Page:     1,
 		PageSize: 24,
@@ -51,6 +57,7 @@ func (h *Handler) AdvSearch(w http.ResponseWriter, r *http.Request) {
 		SeriesID: seriesID,
 		TagID:    tagID,
 		Format:   format,
+		UserID:   uid,
 	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -60,11 +67,12 @@ func (h *Handler) AdvSearch(w http.ResponseWriter, r *http.Request) {
 	totalBooks, _, _, _ := h.db.GetStats(r.Context())
 
 	ctx := pongo2.Context{
-		"result":     res,
-		"query":      title,
-		"totalBooks": totalBooks,
-		"title":      "Search Results",
-		"activeNav":  "",
+		"result":      res,
+		"query":       title,
+		"totalBooks":  totalBooks,
+		"title":       "Search Results",
+		"activeNav":   "",
+		"currentUser": u,
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -190,7 +198,7 @@ func (h *Handler) GetMatchingTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var matched []string
+	matched := make([]string, 0)
 	for _, t := range tags {
 		if q == "" || strings.Contains(strings.ToLower(t.Name), q) {
 			matched = append(matched, t.Name)

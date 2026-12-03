@@ -30,6 +30,9 @@ func OptimizeCover(srcPath, dstPath string, maxHeight int) error {
 	if height > maxHeight && maxHeight > 0 {
 		newHeight := maxHeight
 		newWidth := int(float64(width) * (float64(newHeight) / float64(height)))
+		if newWidth < 1 {
+			newWidth = 1
+		}
 		img = resizeBilinear(img, newWidth, newHeight)
 	}
 
@@ -61,6 +64,9 @@ func OptimizeCoverBytes(data []byte, maxHeight int) ([]byte, error) {
 	if height > maxHeight && maxHeight > 0 {
 		newHeight := maxHeight
 		newWidth := int(float64(width) * (float64(newHeight) / float64(height)))
+		if newWidth < 1 {
+			newWidth = 1
+		}
 		img = resizeBilinear(img, newWidth, newHeight)
 	}
 

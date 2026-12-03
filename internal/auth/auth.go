@@ -62,12 +62,12 @@ func pbkdf2Key(password, salt []byte, iter, keyLen int, h func() hash.Hash) []by
 // CheckPassword verifies plainPassword against a Werkzeug-compatible password hash.
 func CheckPassword(hashedPassword, plainPassword string) bool {
 	if hashedPassword == "" {
-		return plainPassword == ""
+		return false
 	}
 
 	parts := strings.Split(hashedPassword, "$")
 	if len(parts) != 3 {
-		return subtle.ConstantTimeCompare([]byte(hashedPassword), []byte(plainPassword)) == 1
+		return false
 	}
 
 	methodParts := strings.Split(parts[0], ":")
@@ -90,6 +90,9 @@ func CheckPassword(hashedPassword, plainPassword string) bool {
 
 	salt := parts[1]
 	expectedHash := parts[2]
+	if expectedHash == "" || len(expectedHash)%2 != 0 {
+		return false
+	}
 
 	dk := pbkdf2Key([]byte(plainPassword), []byte(salt), iter, len(expectedHash)/2, sha256.New)
 	computedHex := hex.EncodeToString(dk)

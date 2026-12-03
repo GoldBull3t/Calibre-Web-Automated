@@ -115,8 +115,13 @@
   async function toggleRead() {
     if (!book) return;
     try {
-      await fetch(`/ajax/toggleread/${bookId}`, { method: 'POST' });
-      book.read_status = !book.read_status;
+      const res = await fetch(`/ajax/toggleread/${bookId}`, { method: 'POST' });
+      if (res.ok) {
+        book.read_status = !book.read_status;
+        dispatch('refresh');
+      } else {
+        toast.error('Erro ao alterar estado de leitura.');
+      }
     } catch (e) {
       console.error(e);
     }
@@ -166,11 +171,12 @@
       const res = await fetch(`/send/${bookId}/${sendFormat.toLowerCase()}/0?email=${encodeURIComponent(sendEmail.trim())}`, {
         method: 'POST'
       });
-      if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.status !== 'error') {
         sendMsg = '✓ Livro enviado com sucesso para o teu e-Reader!';
         setTimeout(() => { showSendModal = false; sendMsg = ''; }, 1500);
       } else {
-        sendMsg = 'Erro ao enviar por email.';
+        sendMsg = data.message || data.error || 'Erro ao enviar por email.';
       }
     } catch (e) {
       sendMsg = 'Falha no envio.';
@@ -182,8 +188,12 @@
   async function runFixerOnBook() {
     try {
       const res = await fetch(`/api/fixer/start?book_id=${bookId}`, { method: 'POST' });
-      const data = await res.json();
-      toast.success(data.message || 'Reparação de EPUB concluída!');
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.success(data.message || 'Reparação de EPUB concluída!');
+      } else {
+        toast.error(data.error || 'Erro ao reparar livro.');
+      }
     } catch (e) {
       toast.error('Erro ao reparar livro.');
     }
@@ -198,9 +208,12 @@
       if (res.ok) {
         close();
         dispatch('refresh');
+      } else {
+        toast.error('Sem permissão ou erro ao eliminar livro.');
       }
     } catch (e) {
       console.error(e);
+      toast.error('Erro de comunicação ao eliminar livro.');
     }
   }
 

@@ -3,12 +3,14 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/crocodilestick/calibre-web-go/internal/auth"
 	"github.com/crocodilestick/calibre-web-go/internal/formats"
 )
 
@@ -34,23 +36,28 @@ func (h *Handler) getComicFilePath(r *http.Request, bookID int64) (string, strin
 
 // APIComicPages devolve a lista de páginas de uma banda desenhada / mangá.
 func (h *Handler) APIComicPages(w http.ResponseWriter, r *http.Request) {
+	u := h.CurrentUser(r)
+	if !auth.HasPermission(u, auth.RoleDownload) {
+		writeJSONError(w, http.StatusForbidden, "Sem permissão para aceder a este conteúdo")
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	idStr := r.PathValue("id")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || id <= 0 {
-		http.Error(w, `{"error":"ID inválido"}`, http.StatusBadRequest)
+		writeJSONError(w, http.StatusBadRequest, "ID inválido")
 		return
 	}
 
 	comicPath, fmtName, err := h.getComicFilePath(r, id)
 	if err != nil {
-		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusNotFound)
+		writeJSONError(w, http.StatusNotFound, err.Error())
 		return
 	}
 
 	info, err := formats.ListComicPages(comicPath)
 	if err != nil {
-		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusInternalServerError)
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
@@ -79,6 +86,11 @@ func (h *Handler) APIComicPages(w http.ResponseWriter, r *http.Request) {
 
 // APIComicPageImage entrega a imagem de uma página específica de um arquivo CBZ/CBR.
 func (h *Handler) APIComicPageImage(w http.ResponseWriter, r *http.Request) {
+	u := h.CurrentUser(r)
+	if !auth.HasPermission(u, auth.RoleDownload) {
+		http.Error(w, "Sem permissão", http.StatusForbidden)
+		return
+	}
 	idStr := r.PathValue("id")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil || id <= 0 {
@@ -113,6 +125,11 @@ func (h *Handler) APIComicPageImage(w http.ResponseWriter, r *http.Request) {
 
 // ComicReaderWeb serve a página HTML do leitor especializado de Banda Desenhada e Mangá.
 func (h *Handler) ComicReaderWeb(w http.ResponseWriter, r *http.Request, bookID int64) {
+	u := h.CurrentUser(r)
+	if !auth.HasPermission(u, auth.RoleDownload) {
+		http.Error(w, "Sem permissão", http.StatusForbidden)
+		return
+	}
 	book, err := h.db.GetBookByID(r.Context(), bookID)
 	if err != nil || book == nil {
 		http.NotFound(w, r)
@@ -120,7 +137,7 @@ func (h *Handler) ComicReaderWeb(w http.ResponseWriter, r *http.Request, bookID 
 	}
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = fmt.Fprintf(w, comicReaderHTML, book.Title, book.Title, strings.Join(book.Authors, ", "), book.ID)
+	_, _ = fmt.Fprintf(w, comicReaderHTML, html.EscapeString(book.Title), html.EscapeString(book.Title), html.EscapeString(strings.Join(book.Authors, ", ")), book.ID)
 }
 
 const comicReaderHTML = `<!DOCTYPE html>

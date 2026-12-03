@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -23,14 +24,15 @@ import (
 
 // Result é um resultado de pesquisa normalizado.
 type Result struct {
-	Source string `json:"source"`
-	ID     string `json:"id"`
-	Title  string `json:"title"`
-	Author string `json:"author,omitempty"`
-	Year   string `json:"year,omitempty"`
-	Format string `json:"format,omitempty"`
-	Size   string `json:"size,omitempty"`
-	Cover  string `json:"cover,omitempty"`
+	Source    string `json:"source"`
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Author    string `json:"author,omitempty"`
+	Year      string `json:"year,omitempty"`
+	Format    string `json:"format,omitempty"`
+	Size      string `json:"size,omitempty"`
+	Cover     string `json:"cover,omitempty"`
+	InLibrary bool   `json:"in_library,omitempty"`
 }
 
 // Download descreve onde obter o ficheiro de um resultado.
@@ -89,7 +91,7 @@ func NewManager(configPath string) *Manager {
 		cfg:       map[string]map[string]string{},
 		client:    &http.Client{Timeout: 60 * time.Second},
 	}
-	for _, p := range []Provider{openLibrary{}, gutenberg{}, annasArchive{}, zLibrary{}} {
+	for _, p := range []Provider{openLibrary{}, gutenberg{}, standardEbooks{}, annasArchive{}, zLibrary{}, opdsCatalog{}, torznab{}} {
 		m.providers[p.ID()] = p
 	}
 	if b, err := os.ReadFile(configPath); err == nil {
@@ -213,6 +215,9 @@ type SearchResult struct {
 
 // Search pesquisa em paralelo nas fontes ativas (ou apenas em onlySource, se indicado).
 func (m *Manager) Search(ctx context.Context, query, onlySource string) SearchResult {
+	if strings.EqualFold(onlySource, "all") {
+		onlySource = ""
+	}
 	m.mu.RLock()
 	type job struct {
 		p   Provider
@@ -289,8 +294,59 @@ func (m *Manager) DownloadToDir(ctx context.Context, source, id, destDir string)
 			req.Header.Add(k, v)
 		}
 	}
+	isPublicDownloadIP := func(ip net.IP) bool {
+		if ip == nil {
+			return false
+		}
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+			return false
+		}
+		return ip.String() != "169.254.169.254"
+	}
+
 	req.Header.Set("User-Agent", userAgent)
-	dl := &http.Client{Timeout: 15 * time.Minute}
+	origHost := u.Hostname()
+	configuredHost := ""
+	if bu, bErr := url.Parse(cfg["base_url"]); bErr == nil {
+		configuredHost = bu.Hostname()
+	}
+	dl := &http.Client{
+		Timeout: 15 * time.Minute,
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				host, port, err := net.SplitHostPort(addr)
+				if err != nil {
+					return nil, err
+				}
+				ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+				if err != nil || len(ips) == 0 {
+					return nil, fmt.Errorf("falha na resolução DNS para %s", host)
+				}
+				if configuredHost == "" || host != configuredHost {
+					for _, ipAddr := range ips {
+						if !isPublicDownloadIP(ipAddr.IP) {
+							return nil, fmt.Errorf("SSRF bloqueado: IP não público")
+						}
+					}
+				}
+				dialer := &net.Dialer{Timeout: 10 * time.Second}
+				return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+			},
+		},
+		CheckRedirect: func(rReq *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("demasiados redirecionamentos")
+			}
+			if rReq.URL.Scheme != "https" && rReq.URL.Scheme != "http" {
+				return errors.New("esquema de redirecionamento inválido")
+			}
+			if rReq.URL.Hostname() != origHost {
+				rReq.Header.Del("Cookie")
+				rReq.Header.Del("Authorization")
+			}
+			return nil
+		},
+	}
 	resp, err := dl.Do(req)
 	if err != nil {
 		return "", err
@@ -311,7 +367,7 @@ func (m *Manager) DownloadToDir(ctx context.Context, source, id, destDir string)
 		name = filepath.Base(u.Path)
 	}
 	name = strings.TrimSpace(unsafeName.ReplaceAllString(filepath.Base(name), "_"))
-	if name == "" || name == "." || name == "_" {
+	if name == "" || name == "." || name == ".." || name == "_" {
 		name = "book_" + id
 	}
 
@@ -338,6 +394,7 @@ func (m *Manager) DownloadToDir(ctx context.Context, source, id, destDir string)
 		return "", err
 	}
 	if err := os.Rename(part, dest); err != nil {
+		_ = os.Remove(part)
 		return "", err
 	}
 	return dest, nil

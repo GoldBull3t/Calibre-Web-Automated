@@ -62,13 +62,24 @@ func CleanOCRErrors(content []byte) ([]byte, int) {
 			tag := content[i : i+end+1]
 			tagLower := bytes.ToLower(tag)
 
-			if bytes.HasPrefix(tagLower, []byte("<script")) {
+			hasTagPrefix := func(b []byte, prefix string) bool {
+				if !bytes.HasPrefix(b, []byte(prefix)) {
+					return false
+				}
+				if len(b) == len(prefix) {
+					return true
+				}
+				next := b[len(prefix)]
+				return next == '>' || next == ' ' || next == '\t' || next == '\n' || next == '\r' || next == '/'
+			}
+
+			if hasTagPrefix(tagLower, "<script") {
 				inScript = true
-			} else if bytes.HasPrefix(tagLower, []byte("</script")) {
+			} else if hasTagPrefix(tagLower, "</script") {
 				inScript = false
-			} else if bytes.HasPrefix(tagLower, []byte("<style")) {
+			} else if hasTagPrefix(tagLower, "<style") {
 				inStyle = true
-			} else if bytes.HasPrefix(tagLower, []byte("</style")) {
+			} else if hasTagPrefix(tagLower, "</style") {
 				inStyle = false
 			}
 

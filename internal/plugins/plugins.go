@@ -98,6 +98,9 @@ func (m *Manager) SavePlugin(filename string, r io.Reader) (*Plugin, error) {
 // Toggle ativa ou desativa um plugin existente.
 func (m *Manager) Toggle(filename string, enabled bool) error {
 	name := baseName(filename)
+	if name == "" || name == "." || name == ".." || !strings.HasSuffix(strings.ToLower(name), ".zip") {
+		return errors.New("nome de plugin inválido")
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	on := filepath.Join(m.dir, name)

@@ -93,19 +93,23 @@ func (h *Handler) CWABackupDownload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, cleanName))
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, sanitizeDispositionName(cleanName)))
 	http.ServeFile(w, r, backupPath)
 }
 
 // CWABackupDelete apaga um backup específico.
 func (h *Handler) CWABackupDelete(w http.ResponseWriter, r *http.Request) {
-	u := h.CurrentUser(r)
+	u := h.AuthenticatedUser(r)
 	if !auth.HasPermission(u, auth.RoleAdmin) {
-		http.Error(w, "Acesso reservado ao Administrador", http.StatusForbidden)
+		writeJSONError(w, http.StatusForbidden, "Acesso reservado ao Administrador")
 		return
 	}
 	filename := r.PathValue("filename")
 	cleanName := filepath.Base(filename)
+	if cleanName == "." || cleanName == ".." || !strings.HasSuffix(cleanName, ".zip") {
+		writeJSONError(w, http.StatusBadRequest, "Ficheiro de backup inválido")
+		return
+	}
 	backupPath := filepath.Join(h.libraryDir, "backups", cleanName)
 
 	if err := os.Remove(backupPath); err != nil {

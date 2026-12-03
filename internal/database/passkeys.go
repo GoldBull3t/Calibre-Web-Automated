@@ -78,13 +78,20 @@ func (d *DB) AddPasskey(ctx context.Context, userID int64, credID, pubKey, name 
 	}
 	_ = d.EnsurePasskeyTable(ctx)
 
-	_, err := d.appPool.ExecContext(ctx, `
+	var existingOwner int64
+	err := d.appPool.QueryRowContext(ctx, `SELECT user_id FROM user_passkey WHERE credential_id = ? LIMIT 1`, credID).Scan(&existingOwner)
+	if err == nil && existingOwner != userID {
+		return errors.New("credencial já associada a outro utilizador")
+	}
+
+	_, err = d.appPool.ExecContext(ctx, `
 		INSERT INTO user_passkey (user_id, credential_id, public_key, name)
 		VALUES (?, ?, ?, ?)
 		ON CONFLICT(credential_id) DO UPDATE SET
 			public_key = excluded.public_key,
 			name = excluded.name,
 			last_used_at = CURRENT_TIMESTAMP
+		WHERE user_passkey.user_id = excluded.user_id
 	`, userID, credID, pubKey, name)
 	return err
 }

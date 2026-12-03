@@ -238,7 +238,8 @@ func (annasArchive) Search(ctx context.Context, c *http.Client, cfg map[string]s
 		md5 := strings.ToLower(m[1])
 		return []Result{{Source: "annas", ID: md5, Title: "Ficheiro MD5 " + md5}}, nil
 	}
-	b, err := doReq(ctx, c, http.MethodGet, cfg["base_url"]+"/search?q="+url.QueryEscape(q), nil, nil)
+	base := strings.TrimRight(cfg["base_url"], "/")
+	b, err := doReq(ctx, c, http.MethodGet, base+"/search?q="+url.QueryEscape(q), nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -272,7 +273,8 @@ func (annasArchive) Resolve(ctx context.Context, c *http.Client, cfg map[string]
 		URL   string `json:"download_url"`
 		Error string `json:"error"`
 	}
-	u := cfg["base_url"] + "/dyn/api/fast_download.json?md5=" + id + "&key=" + url.QueryEscape(cfg["api_key"])
+	base := strings.TrimRight(cfg["base_url"], "/")
+	u := base + "/dyn/api/fast_download.json?md5=" + id + "&key=" + url.QueryEscape(cfg["api_key"])
 	b, err := doReq(ctx, c, http.MethodGet, u, nil, nil)
 	if err != nil {
 		return nil, err

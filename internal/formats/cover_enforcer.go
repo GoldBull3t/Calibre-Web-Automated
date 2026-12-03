@@ -28,6 +28,7 @@ func EnforceCoverAndMetadata(epubPath, coverImagePath, newTitle, newAuthor strin
 	if err != nil {
 		return fmt.Errorf("falha ao abrir ficheiro EPUB para enforcement: %w", err)
 	}
+	defer r.Close()
 
 	var newCoverData []byte
 	if coverImagePath != "" {
@@ -111,18 +112,21 @@ func EnforceCoverAndMetadata(epubPath, coverImagePath, newTitle, newAuthor strin
 
 	// 3. Atualiza os metadados dentro do OPF
 	if len(opfContent) > 0 {
+		escRegexRepl := func(s string) string {
+			return strings.ReplaceAll(s, "$", "$$")
+		}
 		if newTitle != "" {
 			if titleRegex.Match(opfContent) {
-				opfContent = titleRegex.ReplaceAll(opfContent, fmt.Appendf(nil, "<dc:title>%s</dc:title>", escapeXML(newTitle)))
+				opfContent = titleRegex.ReplaceAll(opfContent, fmt.Appendf(nil, "<dc:title>%s</dc:title>", escRegexRepl(escapeXML(newTitle))))
 			} else {
-				opfContent = metadataTag.ReplaceAll(opfContent, fmt.Appendf(nil, "$1\n    <dc:title>%s</dc:title>", escapeXML(newTitle)))
+				opfContent = metadataTag.ReplaceAll(opfContent, fmt.Appendf(nil, "$1\n    <dc:title>%s</dc:title>", escRegexRepl(escapeXML(newTitle))))
 			}
 		}
 		if newAuthor != "" {
 			if creatorRegex.Match(opfContent) {
-				opfContent = creatorRegex.ReplaceAll(opfContent, fmt.Appendf(nil, "<dc:creator>%s</dc:creator>", escapeXML(newAuthor)))
+				opfContent = creatorRegex.ReplaceAll(opfContent, fmt.Appendf(nil, "<dc:creator>%s</dc:creator>", escRegexRepl(escapeXML(newAuthor))))
 			} else {
-				opfContent = metadataTag.ReplaceAll(opfContent, fmt.Appendf(nil, "$1\n    <dc:creator>%s</dc:creator>", escapeXML(newAuthor)))
+				opfContent = metadataTag.ReplaceAll(opfContent, fmt.Appendf(nil, "$1\n    <dc:creator>%s</dc:creator>", escRegexRepl(escapeXML(newAuthor))))
 			}
 		}
 		// Se injetamos uma nova entrada de capa que não existia no OPF
@@ -131,7 +135,7 @@ func EnforceCoverAndMetadata(epubPath, coverImagePath, newTitle, newAuthor strin
 			if dir := path.Dir(opfPath); dir != "." && dir != "/" {
 				relHref = strings.TrimPrefix(coverEntryPath, dir+"/")
 			}
-			metaItem := fmt.Sprintf(`$1`+"\n"+`    <item id="cwa-cover" href="%s" media-type="image/jpeg" properties="cover-image"/>`, relHref)
+			metaItem := fmt.Sprintf(`$1`+"\n"+`    <item id="cwa-cover" href="%s" media-type="image/jpeg" properties="cover-image"/>`, escRegexRepl(relHref))
 			opfContent = manifestTag.ReplaceAll(opfContent, []byte(metaItem))
 			if !metaCover.Match(opfContent) {
 				opfContent = metadataTag.ReplaceAll(opfContent, []byte(`$1`+"\n"+`    <meta name="cover" content="cwa-cover"/>`))

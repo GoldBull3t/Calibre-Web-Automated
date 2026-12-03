@@ -2,10 +2,12 @@ package handlers
 
 import (
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 
 	"github.com/crocodilestick/calibre-web-go/internal/auth"
@@ -58,6 +60,7 @@ type Handler struct {
 	mamClient      *mam.Client
 	pluginMgr      *plugins.Manager
 	sourcesMgr     *sources.Manager
+	dlQueue        *sources.DownloadQueue
 	coverCache     *cache.ByteLRUCache
 	gridTpl        *pongo2.Template
 	detailTpl      *pongo2.Template
@@ -98,11 +101,20 @@ func New(db *database.DB, libraryDir, booksDir, staticDir, ingestDir, pluginsDir
 	}
 
 	if db.AppDB() != nil {
-		h.searchIdx, _ = search.NewIndexer(db.AppDB(), booksDir)
+		var idxErr error
+		h.searchIdx, idxErr = search.NewIndexer(db.AppDB(), booksDir)
+		if idxErr != nil {
+			log.Printf("[WARN] Falha ao inicializar índice FTS5: %v", idxErr)
+		}
 	}
 	h.mamClient = mam.NewClient(os.Getenv("MAM_ID"))
-	h.pluginMgr, _ = plugins.NewManager(pluginsDir)
+	var pmErr error
+	h.pluginMgr, pmErr = plugins.NewManager(pluginsDir)
+	if pmErr != nil {
+		log.Printf("[WARN] Falha ao inicializar gestor de plugins: %v", pmErr)
+	}
 	h.sourcesMgr = sources.NewManager(filepath.Join(libraryDir, "book_sources.json"))
+	h.dlQueue = sources.NewDownloadQueue(h.sourcesMgr, ingestDir, 3)
 
 	var err error
 	h.gridTpl, err = pongo2.FromString(gridHTML)
@@ -201,7 +213,13 @@ func New(db *database.DB, libraryDir, booksDir, staticDir, ingestDir, pluginsDir
 // ServeStatic serve ficheiros estáticos diretamente do disco com cacheamento seguro.
 func (h *Handler) ServeStatic(w http.ResponseWriter, r *http.Request) {
 	relPath := strings.TrimPrefix(r.URL.Path, "/static/")
-	fullPath := filepath.Join(h.staticDir, filepath.FromSlash(relPath))
+	cleanStaticDir := filepath.Clean(h.staticDir)
+	fullPath := filepath.Clean(filepath.Join(cleanStaticDir, filepath.FromSlash(relPath)))
+	relToBase, relErr := filepath.Rel(cleanStaticDir, fullPath)
+	if relErr != nil || relToBase == ".." || strings.HasPrefix(relToBase, ".."+string(filepath.Separator)) {
+		http.NotFound(w, r)
+		return
+	}
 
 	fi, err := os.Stat(fullPath)
 	if err != nil || fi.IsDir() {
@@ -258,6 +276,15 @@ func (h *Handler) CurrentUser(r *http.Request) *database.User {
 	return nil
 }
 
+// AuthenticatedUser retorna o utilizador autenticado real (exclui utilizador anónimo Guest).
+func (h *Handler) AuthenticatedUser(r *http.Request) *database.User {
+	u := h.CurrentUser(r)
+	if u == nil || strings.EqualFold(u.Name, "Guest") {
+		return nil
+	}
+	return u
+}
+
 // AuthMiddleware injeta o utilizador na requisição através da validação da sessão no cookie.
 func (h *Handler) AuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -285,5 +312,47 @@ func (h *Handler) AuthMiddleware(next http.Handler) http.Handler {
 			ctx = auth.WithUser(ctx, currentUser)
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// RecoveryMiddleware protege o servidor em produção contra panics em handlers HTTP.
+func (h *Handler) RecoveryMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Printf("[PANIC RECOVERED] %s %s: %v\n%s", r.Method, r.URL.Path, rec, debug.Stack())
+				if strings.HasPrefix(r.URL.Path, "/api/") {
+					writeJSONError(w, http.StatusInternalServerError, "Erro interno do servidor")
+				} else {
+					http.Error(w, "Erro interno do servidor", http.StatusInternalServerError)
+				}
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// CSRFMiddleware valida Origin/Referer/Sec-Fetch-Site em pedidos mutáveis (POST/PUT/DELETE/PATCH).
+func (h *Handler) CSRFMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch:
+			if sfs := r.Header.Get("Sec-Fetch-Site"); sfs != "" && sfs != "same-origin" && sfs != "none" {
+				http.Error(w, "CSRF protection: cross-site request blocked", http.StatusForbidden)
+				return
+			}
+			if origin := r.Header.Get("Origin"); origin != "" && origin != "null" {
+				if u, err := url.Parse(origin); err != nil || !strings.EqualFold(u.Host, r.Host) {
+					http.Error(w, "CSRF protection: origin mismatch", http.StatusForbidden)
+					return
+				}
+			} else if ref := r.Header.Get("Referer"); ref != "" {
+				if u, err := url.Parse(ref); err != nil || !strings.EqualFold(u.Host, r.Host) {
+					http.Error(w, "CSRF protection: referer mismatch", http.StatusForbidden)
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
 	})
 }

@@ -55,9 +55,15 @@
     downloadMessage = '';
     try {
       const res = await fetch(`/api/mam/search?q=${encodeURIComponent(query.trim())}`);
-      const data = await res.json();
-      results = data.results || [];
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        downloadMessage = data.error || 'Erro ao pesquisar no MAM.';
+        results = [];
+      } else {
+        results = data.results || [];
+      }
     } catch (e) {
+      downloadMessage = 'Erro de comunicação com o MAM.';
       console.error(e);
     } finally {
       loading = false;

@@ -50,10 +50,12 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ kept_id: keptId, source_ids: sourceIds })
       });
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
         message = `✓ Formatos unificados com sucesso no livro #${keptId}!`;
         await loadDuplicates();
+      } else {
+        message = data.error || 'Erro ou sem permissão para unificar duplicados.';
       }
     } catch (e) {
       message = 'Erro ao unificar duplicados.';
@@ -116,7 +118,7 @@
           <div class="group-header">
             <div>
               <h4 class="group-title">{g.title}</h4>
-              <span class="group-author">por {g.author || 'Autor'}</span>
+              <span class="group-author">por {(g.books?.[0]?.authors?.join(', ')) || 'Autor'}</span>
             </div>
 
             <div class="group-actions">

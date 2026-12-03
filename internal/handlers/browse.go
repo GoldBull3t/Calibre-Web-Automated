@@ -247,23 +247,26 @@ func (h *Handler) BrowseUniversal(w http.ResponseWriter, r *http.Request) {
 	case "shelf":
 		activeNav = "shelf"
 		if id > 0 {
+			u := h.CurrentUser(r)
 			shelf, _ := h.db.GetShelfByID(r.Context(), id)
-			if shelf != nil {
-				title = "Shelf: " + shelf.Name
+			if shelf == nil || (!shelf.IsPublic && (u == nil || (!u.IsAdmin && shelf.UserID != u.ID))) {
+				http.Error(w, "Acesso negado à estante", http.StatusForbidden)
+				return
 			}
-			userID := int64(1)
-			if u := h.CurrentUser(r); u != nil {
+			title = "Shelf: " + shelf.Name
+			var userID int64
+			if u != nil {
 				userID = u.ID
 			}
 			res, err := h.db.GetShelfBooks(r.Context(), id, userID, sortParam, page, 24)
 			if err == nil {
 				totalBooks, _, _, _ := h.db.GetStats(r.Context())
 				_ = h.gridTpl.ExecuteWriter(pongo2.Context{
-					"result":     res,
-					"title":      title,
-					"activeNav":  activeNav,
-					"totalBooks": totalBooks,
-					"user":       h.CurrentUser(r),
+					"result":      res,
+					"title":       title,
+					"activeNav":   activeNav,
+					"totalBooks":  totalBooks,
+					"currentUser": u,
 				}, w)
 				return
 			}
@@ -271,19 +274,20 @@ func (h *Handler) BrowseUniversal(w http.ResponseWriter, r *http.Request) {
 	case "magicshelf":
 		activeNav = "magicshelf"
 		if id > 0 {
-			userID := int64(1)
-			if u := h.CurrentUser(r); u != nil {
+			u := h.CurrentUser(r)
+			var userID int64
+			if u != nil {
 				userID = u.ID
 			}
 			res, err := h.db.GetMagicShelfBooks(r.Context(), id, userID, page, 24)
 			if err == nil {
 				totalBooks, _, _, _ := h.db.GetStats(r.Context())
 				_ = h.gridTpl.ExecuteWriter(pongo2.Context{
-					"result":     res,
-					"title":      "Magic Shelf",
-					"activeNav":  activeNav,
-					"totalBooks": totalBooks,
-					"user":       h.CurrentUser(r),
+					"result":      res,
+					"title":       "Magic Shelf",
+					"activeNav":   activeNav,
+					"totalBooks":  totalBooks,
+					"currentUser": u,
 				}, w)
 				return
 			}
@@ -624,8 +628,35 @@ func (h *Handler) ListFormats(w http.ResponseWriter, r *http.Request) {
 	}, w)
 }
 
+func (h *Handler) authorizeShelfMutation(w http.ResponseWriter, r *http.Request, shelfID int64) (*database.User, bool) {
+	u := h.AuthenticatedUser(r)
+	if u == nil {
+		http.Error(w, "Autenticação necessária", http.StatusUnauthorized)
+		return nil, false
+	}
+	if shelfID <= 0 {
+		http.Error(w, "ID de estante inválido", http.StatusBadRequest)
+		return nil, false
+	}
+	shelf, err := h.db.GetShelfByID(r.Context(), shelfID)
+	if err != nil || shelf == nil {
+		http.NotFound(w, r)
+		return nil, false
+	}
+	if !u.IsAdmin && shelf.UserID != u.ID {
+		http.Error(w, "Sem permissão para alterar esta estante", http.StatusForbidden)
+		return nil, false
+	}
+	return u, true
+}
+
 // CreateShelf cria uma nova estante pessoal ou partilhada.
 func (h *Handler) CreateShelf(w http.ResponseWriter, r *http.Request) {
+	u := h.AuthenticatedUser(r)
+	if u == nil {
+		http.Error(w, "Autenticação necessária", http.StatusUnauthorized)
+		return
+	}
 	if r.Method == http.MethodPost {
 		_ = r.ParseForm()
 		title := strings.TrimSpace(r.FormValue("title"))
@@ -633,7 +664,7 @@ func (h *Handler) CreateShelf(w http.ResponseWriter, r *http.Request) {
 			title = "New Shelf"
 		}
 		isPublic := r.FormValue("is_public") == "on" || r.FormValue("is_public") == "true"
-		id, err := h.db.CreateShelf(r.Context(), 1, title, isPublic)
+		id, err := h.db.CreateShelf(r.Context(), u.ID, title, isPublic)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -655,6 +686,9 @@ func (h *Handler) EditShelf(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil {
 		http.NotFound(w, r)
+		return
+	}
+	if _, ok := h.authorizeShelfMutation(w, r, id); !ok {
 		return
 	}
 
@@ -690,6 +724,9 @@ func (h *Handler) DeleteShelf(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if _, ok := h.authorizeShelfMutation(w, r, id); !ok {
+		return
+	}
 
 	_ = h.db.DeleteShelf(r.Context(), id)
 	if r.Header.Get("X-Requested-With") == "XMLHttpRequest" {
@@ -704,6 +741,9 @@ func (h *Handler) DeleteShelf(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) AddToShelf(w http.ResponseWriter, r *http.Request) {
 	shelfID, _ := strconv.ParseInt(r.PathValue("shelf_id"), 10, 64)
 	bookID, _ := strconv.ParseInt(r.PathValue("book_id"), 10, 64)
+	if _, ok := h.authorizeShelfMutation(w, r, shelfID); !ok {
+		return
+	}
 
 	if shelfID > 0 && bookID > 0 {
 		_ = h.db.AddBookToShelf(r.Context(), shelfID, bookID)
@@ -717,6 +757,9 @@ func (h *Handler) AddToShelf(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) RemoveFromShelf(w http.ResponseWriter, r *http.Request) {
 	shelfID, _ := strconv.ParseInt(r.PathValue("shelf_id"), 10, 64)
 	bookID, _ := strconv.ParseInt(r.PathValue("book_id"), 10, 64)
+	if _, ok := h.authorizeShelfMutation(w, r, shelfID); !ok {
+		return
+	}
 
 	if shelfID > 0 && bookID > 0 {
 		_ = h.db.RemoveBookFromShelf(r.Context(), shelfID, bookID)
@@ -749,6 +792,10 @@ func (h *Handler) AddSelectedToShelf(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if _, ok := h.authorizeShelfMutation(w, r, payload.ShelfID); !ok {
+		return
+	}
+
 	added := 0
 	if payload.ShelfID > 0 {
 		for _, bid := range payload.BookIDs {
@@ -767,6 +814,9 @@ func (h *Handler) MassAddToShelf(w http.ResponseWriter, r *http.Request) {
 	shelfID, _ := strconv.ParseInt(r.PathValue("shelf_id"), 10, 64)
 	if shelfID <= 0 {
 		shelfID, _ = strconv.ParseInt(r.FormValue("shelf_id"), 10, 64)
+	}
+	if _, ok := h.authorizeShelfMutation(w, r, shelfID); !ok {
+		return
 	}
 
 	var bookIDs []int64
@@ -802,6 +852,9 @@ func (h *Handler) MassAddToShelf(w http.ResponseWriter, r *http.Request) {
 // OrderShelf reordena livros numa estante.
 func (h *Handler) OrderShelf(w http.ResponseWriter, r *http.Request) {
 	shelfID, _ := strconv.ParseInt(r.PathValue("shelf_id"), 10, 64)
+	if _, ok := h.authorizeShelfMutation(w, r, shelfID); !ok {
+		return
+	}
 
 	if r.Method == http.MethodPost {
 		orderMap := make(map[int64]int)

@@ -13,12 +13,13 @@
   let showMoreDropdown = false;
   let showMobileSheet = false;
 
-  const MORE_TABS = ['fts', 'mam', 'duplicates', 'cwa_settings', 'plugins', 'stats'];
+  const MORE_TABS = ['fts', 'mam', 'wishlist', 'duplicates', 'cwa_settings', 'plugins', 'stats'];
   $: isMoreActive = MORE_TABS.includes(activeTab);
 
   const TAB_NAMES = {
     fts: 'Pesquisa FTS',
     mam: 'MAM',
+    wishlist: 'Lista de Desejos',
     duplicates: 'Duplicados',
     cwa_settings: 'Automação CWA',
     plugins: 'Plugins',
@@ -130,6 +131,14 @@
               on:click={() => setTab('fts')}>
               <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
               <span>Pesquisa FTS</span>
+            </button>
+
+            <button 
+              class="dropdown-item" 
+              class:active={activeTab === 'wishlist'} 
+              on:click={() => setTab('wishlist')}>
+              <svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
+              <span>Lista de Desejos</span>
             </button>
 
             <button 

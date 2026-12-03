@@ -10,10 +10,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
 type Client struct {
+	mu         sync.RWMutex
 	mamID      string
 	httpClient *http.Client
 	baseURL    string
@@ -58,11 +60,23 @@ func NewClient(mamID string) *Client {
 }
 
 func (c *Client) SetMamID(id string) {
+	c.mu.Lock()
 	c.mamID = strings.TrimSpace(id)
+	c.mu.Unlock()
 }
 
 func (c *Client) HasAuth() bool {
-	return c.mamID != ""
+	c.mu.RLock()
+	ok := c.mamID != ""
+	c.mu.RUnlock()
+	return ok
+}
+
+func (c *Client) getMamID() string {
+	c.mu.RLock()
+	id := c.mamID
+	c.mu.RUnlock()
+	return id
 }
 
 func (c *Client) GetAccountInfo(ctx context.Context) (*AccountInfo, error) {
@@ -209,7 +223,7 @@ func (c *Client) DownloadTorrentToIngest(ctx context.Context, torrentID int64, i
 	}
 
 	req.Header.Set("User-Agent", "Calibre-Web-Automated/2026.5")
-	req.Header.Set("Cookie", fmt.Sprintf("mam_id=%s", c.mamID))
+	req.Header.Set("Cookie", fmt.Sprintf("mam_id=%s", c.getMamID()))
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -226,9 +240,14 @@ func (c *Client) DownloadTorrentToIngest(ctx context.Context, torrentID int64, i
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
 
-	if _, err := io.Copy(f, resp.Body); err != nil {
+	if _, err := io.Copy(f, io.LimitReader(resp.Body, 50*1024*1024)); err != nil {
+		f.Close()
+		_ = os.Remove(targetPath)
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(targetPath)
 		return "", err
 	}
 

@@ -14,8 +14,12 @@
     loading = true;
     try {
       const res = await fetch('/api/admin/plugins');
-      const data = await res.json();
-      plugins = data.plugins || [];
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        plugins = data.plugins || [];
+      } else {
+        message = data.error || 'Acesso reservado ao Administrador.';
+      }
     } catch (e) {
       console.error(e);
     } finally {
@@ -30,9 +34,11 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled: !currentEnabled })
       });
-      const data = await res.json();
-      if (data.status === 'success') {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.status === 'success') {
         plugins = plugins.map(p => p.filename === filename ? { ...p, enabled: !currentEnabled } : p);
+      } else {
+        message = data.error || 'Erro ao alterar estado do plugin.';
       }
     } catch (e) {
       console.error(e);

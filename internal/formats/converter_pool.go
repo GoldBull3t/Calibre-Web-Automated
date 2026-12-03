@@ -16,6 +16,8 @@ type ConverterPool struct {
 	wg         sync.WaitGroup
 	ctx        context.Context
 	cancel     context.CancelFunc
+	mu         sync.RWMutex
+	closed     bool
 }
 
 // NewConverterPool cria uma nova pool de trabalhadores assíncronos.
@@ -63,7 +65,12 @@ func (p *ConverterPool) start() {
 
 // Submit submete uma tarefa para processamento assíncrono não-bloqueante.
 func (p *ConverterPool) Submit(task TaskFn) bool {
-	if p == nil {
+	if p == nil || task == nil {
+		return false
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if p.closed {
 		return false
 	}
 	select {
@@ -81,7 +88,14 @@ func (p *ConverterPool) Close() {
 	if p == nil {
 		return
 	}
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
+	p.closed = true
 	p.cancel()
 	close(p.taskQueue)
+	p.mu.Unlock()
 	p.wg.Wait()
 }

@@ -1526,12 +1526,12 @@ const loginHTML = `<!DOCTYPE html>
             <form method="POST" action="/login" class="cwa-login-form">
                 <div class="form-group" style="margin-bottom: 18px;">
                     <label for="username" style="font-weight: 600; font-size: 13px; color: #cbd5e1; margin-bottom: 6px;">Username</label>
-                    <input type="text" id="username" name="username" class="form-control" value="admin" required autofocus style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); color: #fff; height: 42px; border-radius: 8px; padding: 8px 14px; font-size: 13px;">
+                    <input type="text" id="username" name="username" class="form-control" placeholder="Username" required autofocus style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); color: #fff; height: 42px; border-radius: 8px; padding: 8px 14px; font-size: 13px;">
                 </div>
 
                 <div class="form-group" style="margin-bottom: 22px;">
                     <label for="password" style="font-weight: 600; font-size: 13px; color: #cbd5e1; margin-bottom: 6px;">Password</label>
-                    <input type="password" id="password" name="password" class="form-control" value="admin123" required style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); color: #fff; height: 42px; border-radius: 8px; padding: 8px 14px; font-size: 13px;">
+                    <input type="password" id="password" name="password" class="form-control" placeholder="Password" required style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); color: #fff; height: 42px; border-radius: 8px; padding: 8px 14px; font-size: 13px;">
                 </div>
 
                 <div class="form-group" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
@@ -2178,9 +2178,9 @@ const readerHTML = `<!DOCTYPE html>
     </div>
 
     <script>
-        const BOOK_ID = "{{ bookID }}";
-        const EPUB_URL = "{{ epubURL }}";
-        const INITIAL_BOOKMARK = "{{ bookmark }}";
+        const BOOK_ID = "{{ bookID|escapejs }}";
+        const EPUB_URL = "{{ epubURL|escapejs }}";
+        const INITIAL_BOOKMARK = "{{ bookmark|escapejs }}";
 
         let book = null;
         let rendition = null;
@@ -2706,15 +2706,20 @@ const readerHTML = `<!DOCTYPE html>
                 statusBar.textContent = results.length + " ocorrências encontradas";
                 resultsList.innerHTML = "";
 
+                function escHtml(s) {
+                    return String(s || "").replace(/[&<>"']/g, function(c) {
+                        return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+                    });
+                }
                 if (results.length === 0) {
-                    resultsList.innerHTML = '<li class="drawer-empty-state">Nenhum resultado para "' + query + '".</li>';
+                    resultsList.innerHTML = '<li class="drawer-empty-state">Nenhum resultado para "' + escHtml(query) + '".</li>';
                 } else {
                     results.forEach(function(res) {
                         const li = document.createElement("li");
                         li.className = "search-item";
-                        const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-                        const highlighted = res.excerpt.replace(new RegExp("(" + escapedQuery + ")", "gi"), "<mark>$1</mark>");
-                        li.innerHTML = '<div style="font-weight:600; font-size:12px; color:#38bdf8;">' + res.chapter + '</div>' +
+                        const escapedQuery = escHtml(query).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                        const highlighted = escHtml(res.excerpt).replace(new RegExp("(" + escapedQuery + ")", "gi"), "<mark>$1</mark>");
+                        li.innerHTML = '<div style="font-weight:600; font-size:12px; color:#38bdf8;">' + escHtml(res.chapter) + '</div>' +
                             '<div class="search-item-snippet">' + highlighted + '</div>';
                         li.addEventListener("click", function() {
                             triggerPageTurnAnim();
@@ -2793,12 +2798,13 @@ const readerHTML = `<!DOCTYPE html>
             bookmarks.forEach(function(b, idx) {
                 const li = document.createElement("li");
                 li.className = "bookmark-item";
+                const esc = function(s) { return String(s || "").replace(/[&<>"']/g, function(c) { return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); };
                 li.innerHTML = '<div style="display:flex; justify-content:space-between; align-items:center;">' +
-                    '<span style="font-weight:600; font-size:13px;">' + b.title + '</span>' +
+                    '<span style="font-weight:600; font-size:13px;">' + esc(b.title) + '</span>' +
                     '<button class="btn-icon" data-del-bm="' + idx + '" style="width:24px; height:24px; opacity:0.6;" title="Eliminar marcador">' +
                     '<svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>' +
                     '</div>' +
-                    '<div class="bookmark-actions"><span>' + b.percentage + ' lido</span><span>' + b.date + '</span></div>';
+                    '<div class="bookmark-actions"><span>' + esc(b.percentage) + ' lido</span><span>' + esc(b.date) + '</span></div>';
 
                 li.querySelector("[data-del-bm]").addEventListener("click", function(e) {
                     e.stopPropagation();

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/crocodilestick/calibre-web-go/internal/auth"
 	"github.com/crocodilestick/calibre-web-go/internal/database"
 )
 
@@ -34,10 +35,17 @@ func (h *Handler) Ready(w http.ResponseWriter, r *http.Request) {
 // APIQuarantine lista ou gere itens em quarentena.
 func (h *Handler) APIQuarantine(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	u := h.AuthenticatedUser(r)
+	if !auth.HasPermission(u, auth.RoleAdmin) {
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Acesso reservado ao Administrador"})
+		return
+	}
 	filter := r.URL.Query().Get("status")
 	items, err := h.db.ListQuarantineItems(r.Context(), filter)
 	if err != nil {
-		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusInternalServerError)
+		w.WriteHeader(http.StatusInternalServerError)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return
 	}
 	if items == nil {

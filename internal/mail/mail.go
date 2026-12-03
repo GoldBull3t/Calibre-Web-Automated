@@ -47,24 +47,32 @@ func SendBookEmail(cfg SMTPSettings, recipient, subject, bookFilePath, attachmen
 		attachmentName = filepath.Base(bookFilePath)
 	}
 
+	sanitizeHeader := func(s string) string {
+		return strings.NewReplacer("\r", "", "\n", "").Replace(s)
+	}
+	safeFrom := sanitizeHeader(from)
+	safeRecipient := sanitizeHeader(recipient)
+	safeSubject := sanitizeHeader(subject)
+	safeAttach := strings.NewReplacer("\r", "", "\n", "", `"`, "'").Replace(filepath.Base(attachmentName))
+
 	boundary := fmt.Sprintf("=_cwa_%d", time.Now().UnixNano())
 
 	var msg strings.Builder
-	msg.WriteString(fmt.Sprintf("From: %s\r\n", from))
-	msg.WriteString(fmt.Sprintf("To: %s\r\n", recipient))
-	msg.WriteString(fmt.Sprintf("Subject: %s\r\n", subject))
+	msg.WriteString(fmt.Sprintf("From: %s\r\n", safeFrom))
+	msg.WriteString(fmt.Sprintf("To: %s\r\n", safeRecipient))
+	msg.WriteString(fmt.Sprintf("Subject: %s\r\n", safeSubject))
 	msg.WriteString("MIME-Version: 1.0\r\n")
 	msg.WriteString(fmt.Sprintf("Content-Type: multipart/mixed; boundary=\"%s\"\r\n\r\n", boundary))
 
 	// Corpo do email
 	msg.WriteString(fmt.Sprintf("--%s\r\n", boundary))
 	msg.WriteString("Content-Type: text/plain; charset=UTF-8\r\n\r\n")
-	msg.WriteString(fmt.Sprintf("O livro '%s' foi enviado pelo Calibre-Web Automated.\r\n\r\n", subject))
+	msg.WriteString(fmt.Sprintf("O livro '%s' foi enviado pelo Calibre-Web Automated.\r\n\r\n", safeSubject))
 
 	// Anexo
 	msg.WriteString(fmt.Sprintf("--%s\r\n", boundary))
-	msg.WriteString(fmt.Sprintf("Content-Type: application/octet-stream; name=\"%s\"\r\n", attachmentName))
-	msg.WriteString(fmt.Sprintf("Content-Disposition: attachment; filename=\"%s\"\r\n", attachmentName))
+	msg.WriteString(fmt.Sprintf("Content-Type: application/octet-stream; name=\"%s\"\r\n", safeAttach))
+	msg.WriteString(fmt.Sprintf("Content-Disposition: attachment; filename=\"%s\"\r\n", safeAttach))
 	msg.WriteString("Content-Transfer-Encoding: base64\r\n\r\n")
 
 	b64Data := base64.StdEncoding.EncodeToString(content)

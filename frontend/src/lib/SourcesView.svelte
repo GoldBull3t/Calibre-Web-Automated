@@ -1,6 +1,6 @@
 <script>
   // @ts-nocheck
-  import { onMount } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
 
   // Sub-abas: 'search' | 'settings'
   let activeSubTab = 'search';
@@ -18,9 +18,17 @@
   let searching = false;
   let searched = false;
 
-  // Estado de download
+  // Estado de download e Fila SSE
   let downloadingMap = {};
   let downloadErrorMap = {};
+  let queueJobs = [];
+  let sseSource = null;
+
+  // Z-Library Login & Quota
+  let zlibQuota = null;
+  let zlibEmail = '';
+  let zlibPassword = '';
+  let zlibLoggingIn = false;
 
   // Configuração das fontes
   let configForms = {};
@@ -43,8 +51,85 @@
   }
 
   onMount(async () => {
-    await fetchSources();
+    await Promise.all([fetchSources(), fetchQueue(), fetchZLibQuota()]);
+    try {
+      sseSource = new EventSource('/api/events');
+      sseSource.addEventListener('source.download', (ev) => {
+        try {
+          const parsed = JSON.parse(ev.data);
+          if (parsed && parsed.payload) {
+            const job = parsed.payload;
+            const idx = queueJobs.findIndex(j => j.id === job.id);
+            if (idx >= 0) {
+              queueJobs[idx] = job;
+              queueJobs = [...queueJobs];
+            } else {
+              queueJobs = [job, ...queueJobs].slice(0, 20);
+            }
+            const k = `${job.source}:${job.book_id}`;
+            if (job.status === 'completed') {
+              downloadingMap = { ...downloadingMap, [k]: 'done' };
+            } else if (job.status === 'failed') {
+              downloadingMap = { ...downloadingMap, [k]: 'error' };
+              downloadErrorMap = { ...downloadErrorMap, [k]: job.error || 'Falhou' };
+            }
+          }
+        } catch (_) {}
+      });
+    } catch (_) {}
   });
+
+  onDestroy(() => {
+    if (sseSource) sseSource.close();
+    if (alertTimer) clearTimeout(alertTimer);
+  });
+
+  async function fetchQueue() {
+    try {
+      const res = await fetch('/api/sources/queue');
+      if (res.ok) {
+        const data = await res.json();
+        queueJobs = data.jobs || [];
+      }
+    } catch (_) {}
+  }
+
+  async function fetchZLibQuota() {
+    try {
+      const res = await fetch('/api/sources/zlibrary/quota');
+      if (res.ok) {
+        zlibQuota = await res.json();
+      }
+    } catch (_) {}
+  }
+
+  async function loginZLibrary() {
+    const base = configForms['zlibrary']?.values?.base_url || '';
+    if (!base || !zlibEmail.trim() || !zlibPassword) {
+      showAlert('Preencha o domínio, email e palavra-passe do Z-Library.', 'danger');
+      return;
+    }
+    zlibLoggingIn = true;
+    try {
+      const res = await fetch('/api/sources/zlibrary/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ base_url: base, email: zlibEmail.trim(), password: zlibPassword })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showAlert(data.error || 'Falha ao autenticar no Z-Library.', 'danger');
+        return;
+      }
+      zlibPassword = '';
+      showAlert('✓ Autenticado no Z-Library e cookies guardados automaticamente!', 'success');
+      await Promise.all([fetchSources(), fetchZLibQuota()]);
+    } catch (_) {
+      showAlert('Erro de rede ao autenticar no Z-Library.', 'danger');
+    } finally {
+      zlibLoggingIn = false;
+    }
+  }
 
   async function fetchSources() {
     loadingSources = true;
@@ -120,9 +205,15 @@
       const res = await fetch('/api/sources/download', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: item.source, id: item.id })
+        body: JSON.stringify({
+          source: item.source,
+          id: item.id,
+          title: item.title,
+          format: item.format || 'EPUB',
+          async: true
+        })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
         downloadingMap = { ...downloadingMap, [key]: 'error' };
@@ -131,8 +222,13 @@
         return;
       }
 
-      downloadingMap = { ...downloadingMap, [key]: 'done' };
-      showAlert(`✓ "${item.title}" successfully sent to continuous ingest directory!`, 'success');
+      if (data.job) {
+        queueJobs = [data.job, ...queueJobs.filter(j => j.id !== data.job.id)].slice(0, 20);
+        showAlert(`⏳ "${item.title}" adicionado à fila de download!`, 'success');
+      } else {
+        downloadingMap = { ...downloadingMap, [key]: 'done' };
+        showAlert(`✓ "${item.title}" successfully sent to continuous ingest directory!`, 'success');
+      }
     } catch (e) {
       downloadingMap = { ...downloadingMap, [key]: 'error' };
       downloadErrorMap = { ...downloadErrorMap, [key]: 'Network error' };
@@ -352,7 +448,7 @@
               <div class="cwa-alert cwa-alert-warning" style="margin-bottom: 8px;">
                 <strong>{sourceName(srcId)}:</strong> {errMsg}
                 {#if isAdmin}
-                  <a href="javascript:void(0)" on:click={() => { activeSubTab = 'settings'; }} style="margin-left: 10px; text-decoration: underline; color: inherit;">Configure</a>
+                  <button type="button" on:click={() => { activeSubTab = 'settings'; }} style="margin-left: 10px; text-decoration: underline; color: inherit; background: none; border: none; padding: 0; cursor: pointer; font: inherit;">Configure</button>
                 {/if}
               </div>
             {/each}
@@ -394,7 +490,12 @@
                       {/if}
                     </td>
                     <td>
-                      <div class="cwa-row-title">{r.title}</div>
+                      <div class="cwa-row-title">
+                        {r.title}
+                        {#if r.in_library}
+                          <span class="cwa-badge" style="background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); margin-left: 6px; font-size: 10px;">✓ Já na Biblioteca</span>
+                        {/if}
+                      </div>
                       <div class="cwa-row-author">{r.author || 'Unknown author'}</div>
                     </td>
                     <td>
@@ -431,6 +532,29 @@
                 {/each}
               </tbody>
             </table>
+            {#if queueJobs.length > 0}
+              <div style="margin-top: 24px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,0.08);">
+                <h3 class="cwa-panel-title" style="font-size: 14px; margin-bottom: 10px;">
+                  Fila de Downloads em Tempo Real ({queueJobs.length})
+                </h3>
+                <div style="display: flex; flex-direction: column; gap: 8px;">
+                  {#each queueJobs.slice(0, 8) as job (job.id)}
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: rgba(15, 23, 42, 0.6); border-radius: 8px; border: 1px solid rgba(255,255,255,0.06); font-size: 12px;">
+                      <div>
+                        <strong>{job.title}</strong>
+                        <span style="color: #94a3b8; margin-left: 8px;">[{sourceName(job.source)}]</span>
+                        {#if job.error}
+                          <span style="color: #f87171; margin-left: 8px;">{job.error}</span>
+                        {/if}
+                      </div>
+                      <span class="cwa-badge {job.status === 'completed' ? 'cwa-badge-info' : job.status === 'failed' ? 'cwa-badge-warning' : ''}">
+                        {job.status === 'completed' ? '✓ Concluído' : job.status === 'failed' ? '✗ Erro' : job.status === 'downloading' ? `⏳ ${job.progress}%` : 'Em fila'}
+                      </span>
+                    </div>
+                  {/each}
+                </div>
+              </div>
+            {/if}
           {:else if searched}
             <div style="text-align: center; padding: 48px 20px; color: #94a3b8;">
               <p style="font-size: 15px; color: #ffffff; margin-bottom: 6px;">No books found</p>
@@ -526,9 +650,9 @@
                           {f.label}
                         </label>
                         {#if f.secret}
-                          <a href="javascript:void(0)" on:click={() => { showSecretMap[s.id + '_' + f.key] = !showSecretMap[s.id + '_' + f.key]; }} style="font-size: 11px; color: #38bdf8;">
+                          <button type="button" on:click={() => { showSecretMap[s.id + '_' + f.key] = !showSecretMap[s.id + '_' + f.key]; }} style="font-size: 11px; color: #38bdf8; background: none; border: none; padding: 0; cursor: pointer;">
                             {showSecretMap[s.id + '_' + f.key] ? 'Hide' : 'Show'}
-                          </a>
+                          </button>
                         {/if}
                       </div>
 
@@ -542,6 +666,24 @@
                       />
                     </div>
                   {/each}
+
+                  {#if s.id === 'zlibrary' && isAdmin}
+                    <div class="cwa-hint-box" style="margin-top: 6px;">
+                      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                        <strong>Login Direto Z-Library (obtém cookies automaticamente)</strong>
+                        {#if zlibQuota && zlibQuota.configured}
+                          <span class="cwa-badge cwa-badge-info">Quota hoje: {zlibQuota.downloads_left} / {zlibQuota.downloads_limit} restantes</span>
+                        {/if}
+                      </div>
+                      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <input type="email" class="form-control cwa-input" placeholder="Email Z-Library" bind:value={zlibEmail} style="flex: 1; min-width: 160px;" />
+                        <input type="password" class="form-control cwa-input" placeholder="Palavra-passe" bind:value={zlibPassword} style="flex: 1; min-width: 140px;" />
+                        <button type="button" class="btn btn-primary btn-sm" on:click={loginZLibrary} disabled={zlibLoggingIn}>
+                          {zlibLoggingIn ? 'A entrar...' : 'Entrar e Guardar Cookies'}
+                        </button>
+                      </div>
+                    </div>
+                  {/if}
 
                   {#if s.id === 'annas'}
                     <div class="cwa-hint-box">

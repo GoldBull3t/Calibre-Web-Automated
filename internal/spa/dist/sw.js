@@ -54,7 +54,7 @@ self.addEventListener('fetch', event => {
   if (url.pathname.startsWith('/cover/')) {
     event.respondWith(
       caches.open(CACHE_COVERS).then(async cache => {
-        const cached = await cache.match(req);
+        const cached = await cache.match(req, { ignoreSearch: true });
         const fetchPromise = fetch(req).then(networkResp => {
           if (networkResp && networkResp.status === 200) {
             cache.put(req, networkResp.clone());
@@ -78,7 +78,7 @@ self.addEventListener('fetch', event => {
   if (url.pathname.startsWith('/show/') || url.pathname.startsWith('/read/')) {
     event.respondWith(
       caches.open(CACHE_BOOKS).then(async cache => {
-        const cached = await cache.match(req);
+        const cached = await cache.match(req, { ignoreSearch: true });
         if (cached) {
           fetch(req).then(networkResp => {
             if (networkResp && networkResp.status === 200) {
@@ -113,9 +113,9 @@ self.addEventListener('fetch', event => {
         return networkResp;
       }).catch(async () => {
         const cache = await caches.open(CACHE_API);
-        const cached = await cache.match(req);
+        const cached = await cache.match(req, { ignoreSearch: true });
         if (cached) return cached;
-        return new Response(JSON.stringify({ books: [], offline: true }), {
+        return new Response(JSON.stringify({ items: [], total: 0, offline: true }), {
           headers: { 'Content-Type': 'application/json' }
         });
       })
@@ -148,7 +148,7 @@ self.addEventListener('fetch', event => {
   if (url.pathname.startsWith('/assets/') || STATIC_SHELL.includes(url.pathname)) {
     event.respondWith(
       caches.open(CACHE_STATIC).then(async cache => {
-        const cached = await cache.match(req);
+        const cached = await cache.match(req, { ignoreSearch: true });
         if (cached) return cached;
         try {
           const networkResp = await fetch(req);
@@ -170,69 +170,83 @@ self.addEventListener('message', async event => {
   const data = event.data;
   if (!data || !data.type) return;
 
-  if (data.type === 'CACHE_BOOK') {
-    const { bookId, format } = data;
+  const reply = (msg) => {
+    if (event.source && typeof event.source.postMessage === 'function') {
+      event.source.postMessage(msg);
+    }
+  };
+
+  if (data.type === 'SAVE_BOOK_OFFLINE' || data.type === 'CACHE_BOOK') {
+    const { bookId } = data;
     try {
       const bookCache = await caches.open(CACHE_BOOKS);
       const coverCache = await caches.open(CACHE_COVERS);
 
-      const bookUrl = `/read/${bookId}`;
+      const readerUrl = `/read/${bookId}`;
+      const epubUrl = `/show/${bookId}/epub/book.epub`;
       const coverUrl = `/cover/${bookId}`;
 
-      const [bookRes, coverRes] = await Promise.all([
-        fetch(bookUrl),
-        fetch(coverUrl)
+      const [readerRes, epubRes, coverRes] = await Promise.all([
+        fetch(readerUrl),
+        fetch(epubUrl).catch(() => null),
+        fetch(coverUrl).catch(() => null)
       ]);
 
-      if (bookRes.ok) await bookCache.put(bookUrl, bookRes);
-      if (coverRes.ok) await coverCache.put(coverUrl, coverRes);
+      if (readerRes && readerRes.ok) await bookCache.put(readerUrl, readerRes);
+      if (epubRes && epubRes.ok) await bookCache.put(epubUrl, epubRes);
+      if (coverRes && coverRes.ok) await coverCache.put(coverUrl, coverRes);
 
-      event.source.postMessage({
-        type: 'BOOK_CACHED_SUCCESS',
-        bookId
+      const ok = Boolean((readerRes && readerRes.ok) || (epubRes && epubRes.ok));
+      reply({
+        type: 'BOOK_OFFLINE_SAVED',
+        bookId,
+        success: ok
       });
     } catch (err) {
-      event.source.postMessage({
-        type: 'BOOK_CACHED_ERROR',
+      reply({
+        type: 'BOOK_OFFLINE_SAVED',
         bookId,
+        success: false,
         error: err.message
       });
     }
   }
 
-  if (data.type === 'REMOVE_CACHED_BOOK') {
+  if (data.type === 'REMOVE_BOOK_OFFLINE' || data.type === 'REMOVE_CACHED_BOOK') {
     const { bookId } = data;
     const bookCache = await caches.open(CACHE_BOOKS);
     const coverCache = await caches.open(CACHE_COVERS);
 
     await Promise.all([
       bookCache.delete(`/read/${bookId}`),
+      bookCache.delete(`/show/${bookId}/epub/book.epub`),
       coverCache.delete(`/cover/${bookId}`)
     ]);
 
-    event.source.postMessage({
-      type: 'BOOK_REMOVED_SUCCESS',
-      bookId
+    reply({
+      type: 'BOOK_OFFLINE_REMOVED',
+      bookId,
+      success: true
     });
   }
 
   if (data.type === 'GET_ALL_OFFLINE_BOOKS') {
     const bookCache = await caches.open(CACHE_BOOKS);
     const keys = await bookCache.keys();
-    const bookIds = [];
+    const idSet = new Set();
 
     keys.forEach(k => {
       const u = new URL(k.url);
       const parts = u.pathname.split('/');
-      if (parts[1] === 'read' && parts[2]) {
+      if ((parts[1] === 'read' || parts[1] === 'show') && parts[2]) {
         const idNum = parseInt(parts[2], 10);
-        if (!isNaN(idNum)) bookIds.push(idNum);
+        if (!isNaN(idNum)) idSet.add(idNum);
       }
     });
 
-    event.source.postMessage({
+    reply({
       type: 'ALL_OFFLINE_BOOKS',
-      bookIds
+      bookIds: Array.from(idSet)
     });
   }
 });

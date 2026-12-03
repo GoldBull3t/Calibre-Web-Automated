@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -25,9 +26,13 @@ import (
 )
 
 func main() {
-	// Restrição de Memória: teto suave de 35MB para a heap de Go (mantém RSS total < 40MB)
-	debug.SetMemoryLimit(35 * 1024 * 1024)
-	debug.SetGCPercent(60)
+	// Restrição de Memória configurável (padrão 256MB para evitar GC thrashing em cargas concorrentes)
+	memMB := int64(256)
+	if v, err := strconv.ParseInt(getEnv("CWA_MEM_LIMIT_MB", "256"), 10, 64); err == nil && v >= 32 {
+		memMB = v
+	}
+	debug.SetMemoryLimit(memMB * 1024 * 1024)
+	debug.SetGCPercent(100)
 
 	port := flag.String("port", getEnv("PORT", "8083"), "Porta do servidor HTTP")
 	libraryDir := flag.String("library-path", getEnv("LIBRARY_PATH", "./library"), "Caminho da biblioteca Calibre (base padrão)")
@@ -83,7 +88,9 @@ func main() {
 		emptyAppDB := filepath.Join("empty_library", "app.db")
 		if _, errEmpty := os.Stat(emptyAppDB); errEmpty == nil {
 			log.Printf("[INIT] Inicializando app.db a partir do template limpo: %s", emptyAppDB)
-			_ = copyFile(emptyAppDB, appDbPath)
+			if errCopy := copyFile(emptyAppDB, appDbPath); errCopy != nil {
+				log.Printf("[WARN] Falha ao copiar app.db template: %v", errCopy)
+			}
 		}
 	}
 
@@ -112,20 +119,24 @@ func main() {
 		log.Fatalf("[FATAL] Falha ao inicializar handlers web: %v", err)
 	}
 
-	spaHandler, _ := spa.New()
+	spaHandler, spaErr := spa.New()
+	if spaErr != nil {
+		log.Printf("[WARN] Falha ao inicializar SPA: %v", spaErr)
+	}
+	hasSPA := spaHandler != nil && spaHandler.HasAssets()
 
 	mux := http.NewServeMux()
 
 	// 1. Navegação e listagens principais
 	mux.HandleFunc("/{$}", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("classic") == "1" || !spaHandler.HasAssets() {
+		if r.URL.Query().Get("classic") == "1" || !hasSPA {
 			h.ListBooks(w, r)
 			return
 		}
 		spaHandler.ServeHTTP(w, r)
 	})
 	mux.HandleFunc("GET /classic", h.ListBooks)
-	if spaHandler.HasAssets() {
+	if hasSPA {
 		mux.Handle("GET /assets/", spaHandler)
 		mux.Handle("GET /manifest.webmanifest", spaHandler)
 		mux.Handle("GET /manifest.json", spaHandler)
@@ -291,16 +302,16 @@ func main() {
 	mux.HandleFunc("GET /cwa-scheduled/upcoming-ops", h.CWAScheduledUpcomingOps)
 	mux.HandleFunc("POST /cwa-scheduled/cancel", h.CWAScheduledCancel)
 	mux.HandleFunc("GET /cwa-convert-library-overview", h.CWAConvertLibraryOverview)
-	mux.HandleFunc("GET /cwa-convert-library-start", h.CWAConvertLibraryStart)
-	mux.HandleFunc("GET /convert-library-cancel", h.ConvertLibraryCancel)
+	mux.HandleFunc("POST /cwa-convert-library-start", h.CWAConvertLibraryStart)
+	mux.HandleFunc("POST /convert-library-cancel", h.ConvertLibraryCancel)
 	mux.HandleFunc("GET /convert-library-status", h.ConvertLibraryStatus)
-	mux.HandleFunc("GET /cwa-convert-library/schedule/{delay}", h.CWAConvertLibraryStart)
+	mux.HandleFunc("POST /cwa-convert-library/schedule/{delay}", h.CWAConvertLibraryStart)
 	mux.HandleFunc("GET /cwa-convert-library/log-archive", h.CWAConvertLibraryOverview)
 	mux.HandleFunc("GET /cwa-epub-fixer-overview", h.CWAEpubFixerOverview)
-	mux.HandleFunc("GET /cwa-epub-fixer-start", h.CWAEpubFixerStart)
-	mux.HandleFunc("GET /epub-fixer-cancel", h.EpubFixerCancel)
+	mux.HandleFunc("POST /cwa-epub-fixer-start", h.CWAEpubFixerStart)
+	mux.HandleFunc("POST /epub-fixer-cancel", h.EpubFixerCancel)
 	mux.HandleFunc("GET /epub-fixer-status", h.EpubFixerStatus)
-	mux.HandleFunc("GET /cwa-epub-fixer/schedule/{delay}", h.CWAEpubFixerStart)
+	mux.HandleFunc("POST /cwa-epub-fixer/schedule/{delay}", h.CWAEpubFixerStart)
 	mux.HandleFunc("GET /cwa-epub-fixer/log-archive", h.CWAEpubFixerOverview)
 	mux.HandleFunc("POST /cwa-epub-fixer/run-book", h.CWAEpubFixerStart)
 	mux.HandleFunc("GET /cwa-backup/list", h.CWABackupList)
@@ -325,17 +336,17 @@ func main() {
 	mux.HandleFunc("GET /register", h.Register)
 	mux.Handle("POST /register", authLimiter.Middleware(http.HandlerFunc(h.Register)))
 	mux.HandleFunc("GET /me", h.Profile)
-	mux.HandleFunc("POST /me", h.Profile)
+	mux.Handle("POST /me", authLimiter.Middleware(http.HandlerFunc(h.Profile)))
 	mux.HandleFunc("GET /me/profile-picture", h.ProfilePicture)
 	mux.HandleFunc("GET /user_profiles.json", h.UserProfilesJSON)
 
 	// 7. KOReader Sync & Kobo Sync
 	mux.HandleFunc("/kosync", h.KOSync)
 	mux.HandleFunc("/kosync/{path...}", h.KOSync)
-	mux.HandleFunc("GET /users/auth", h.KOSyncAuth)
-	mux.HandleFunc("POST /users/create", h.KOSyncCreateUser)
-	mux.HandleFunc("GET /syncs/progress/{document...}", h.KOSyncGetProgress)
-	mux.HandleFunc("PUT /syncs/progress", h.KOSyncUpdateProgress)
+	mux.Handle("GET /users/auth", authLimiter.Middleware(http.HandlerFunc(h.KOSyncAuth)))
+	mux.Handle("POST /users/create", authLimiter.Middleware(http.HandlerFunc(h.KOSyncCreateUser)))
+	mux.Handle("GET /syncs/progress/{document...}", authLimiter.Middleware(http.HandlerFunc(h.KOSyncGetProgress)))
+	mux.Handle("PUT /syncs/progress", authLimiter.Middleware(http.HandlerFunc(h.KOSyncUpdateProgress)))
 
 	// Kobo Sync e Kobo Auth
 	mux.HandleFunc("GET /kobo/{token}/v1/initialization", h.KoboInitialization)
@@ -405,6 +416,13 @@ func main() {
 	mux.HandleFunc("POST /api/sources/{id}/test", h.SourcesTest)
 	mux.HandleFunc("GET /api/sources/search", h.SourcesSearch)
 	mux.HandleFunc("POST /api/sources/download", h.SourcesDownload)
+	mux.HandleFunc("GET /api/sources/queue", h.SourcesQueue)
+	mux.HandleFunc("POST /api/sources/zlibrary/login", h.SourcesZLibLogin)
+	mux.HandleFunc("GET /api/sources/zlibrary/quota", h.SourcesZLibQuota)
+	mux.HandleFunc("GET /api/wishlist", h.APIListWishlist)
+	mux.HandleFunc("POST /api/wishlist", h.APIAddWishlist)
+	mux.HandleFunc("DELETE /api/wishlist/{id}", h.APIDeleteWishlist)
+	mux.HandleFunc("POST /api/wishlist/check", h.APICheckWishlist)
 	mux.HandleFunc("GET /api/admin/plugins", h.PluginsList)
 	mux.HandleFunc("POST /api/admin/plugins/upload", h.PluginsUpload)
 	mux.HandleFunc("POST /api/admin/plugins/toggle/{filename}", h.PluginsToggle)
@@ -475,11 +493,25 @@ func main() {
 
 	srv := &http.Server{
 		Addr:         ":" + *port,
-		Handler:      h.AuthMiddleware(mux),
+		Handler:      h.RecoveryMiddleware(h.CSRFMiddleware(h.AuthMiddleware(mux))),
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 60 * time.Second,
 		IdleTimeout:  120 * time.Second,
 	}
+
+	// Agendador em background para verificar a Wishlist a cada 30 minutos
+	go func() {
+		ticker := time.NewTicker(30 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-rootCtx.Done():
+				return
+			case <-ticker.C:
+				h.ProcessWishlistOnce(rootCtx)
+			}
+		}
+	}()
 
 	go func() {
 		log.Printf("[SERVER] Calibre-Web operacional em http://localhost:%s", *port)
@@ -494,6 +526,7 @@ func main() {
 
 	log.Println("[SHUTDOWN] Interrupção detectada. A terminar processos graciosamente...")
 	cancel()
+	authLimiter.Stop()
 
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()

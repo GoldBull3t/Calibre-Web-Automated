@@ -223,7 +223,7 @@ func ExtractCover(epubPath string, w io.Writer) error {
 	targetLower := strings.ToLower(filepath.ToSlash(meta.CoverItemID))
 	for _, f := range zr.File {
 		nameLower := strings.ToLower(filepath.ToSlash(f.Name))
-		if nameLower == targetLower || strings.HasSuffix(nameLower, "/" + targetLower) || strings.HasSuffix(nameLower, targetLower) {
+		if nameLower == targetLower || strings.HasSuffix(nameLower, "/"+targetLower) {
 			targetZipFile = f
 			break
 		}
@@ -239,7 +239,7 @@ func ExtractCover(epubPath string, w io.Writer) error {
 	}
 	defer srcStream.Close()
 
-	_, err = io.Copy(w, srcStream)
+	_, err = io.Copy(w, io.LimitReader(srcStream, 20*1024*1024))
 	return err
 }
 

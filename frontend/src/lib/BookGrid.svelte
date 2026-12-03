@@ -26,7 +26,6 @@
   }
 
   function onFilterChange(filter) {
-    currentFilter = filter;
     dispatch('filterChange', { filter });
   }
 
@@ -87,6 +86,9 @@
         clearSelection();
         selectMode = false;
         dispatch('refresh');
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || 'Sem permissão ou erro ao executar ação em lote.');
       }
     } catch (e) {
       console.error(e);

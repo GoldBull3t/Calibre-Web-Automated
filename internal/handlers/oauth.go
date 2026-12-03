@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/crocodilestick/calibre-web-go/internal/auth"
+	"github.com/crocodilestick/calibre-web-go/internal/database"
 )
 
 type OIDCConfig struct {
@@ -33,8 +35,13 @@ type OAuthProviderConfig struct {
 	Scopes       []string
 }
 
+type cachedOIDCConfig struct {
+	cfg       *OIDCConfig
+	expiresAt time.Time
+}
+
 var (
-	oidcCache   = make(map[string]*OIDCConfig)
+	oidcCache   = make(map[string]cachedOIDCConfig)
 	oidcCacheMu sync.RWMutex
 )
 
@@ -44,9 +51,9 @@ func DiscoverOIDC(ctx context.Context, issuerURL string) (*OIDCConfig, error) {
 	wellKnown := issuerURL + "/.well-known/openid-configuration"
 
 	oidcCacheMu.RLock()
-	if cfg, ok := oidcCache[wellKnown]; ok {
+	if entry, ok := oidcCache[wellKnown]; ok && time.Now().Before(entry.expiresAt) {
 		oidcCacheMu.RUnlock()
-		return cfg, nil
+		return entry.cfg, nil
 	}
 	oidcCacheMu.RUnlock()
 
@@ -72,7 +79,7 @@ func DiscoverOIDC(ctx context.Context, issuerURL string) (*OIDCConfig, error) {
 	}
 
 	oidcCacheMu.Lock()
-	oidcCache[wellKnown] = &cfg
+	oidcCache[wellKnown] = cachedOIDCConfig{cfg: &cfg, expiresAt: time.Now().Add(15 * time.Minute)}
 	oidcCacheMu.Unlock()
 
 	return &cfg, nil
@@ -98,6 +105,7 @@ func (h *Handler) OAuthLogin(w http.ResponseWriter, r *http.Request) {
 		Value:    state,
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   isHTTPSRequest(r),
 		MaxAge:   300,
 		SameSite: http.SameSiteLaxMode,
 	})
@@ -211,38 +219,56 @@ func (h *Handler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 	var userInfo struct {
 		Sub               string `json:"sub"`
 		Email             string `json:"email"`
+		EmailVerified     bool   `json:"email_verified"`
 		Name              string `json:"name"`
 		PreferredUsername string `json:"preferred_username"`
 		Login             string `json:"login"` // GitHub usa 'login'
 	}
-	_ = json.NewDecoder(userInfoResp.Body).Decode(&userInfo)
-
-	username := userInfo.PreferredUsername
-	if username == "" {
-		username = userInfo.Login
-	}
-	if username == "" {
-		username = userInfo.Name
-	}
-	if username == "" && userInfo.Email != "" {
-		username = strings.Split(userInfo.Email, "@")[0]
-	}
-	if username == "" {
-		username = "oauth_" + userInfo.Sub
+	if err := json.NewDecoder(io.LimitReader(userInfoResp.Body, 1024*1024)).Decode(&userInfo); err != nil {
+		http.Error(w, "Resposta de perfil OAuth inválida", http.StatusBadGateway)
+		return
 	}
 
-	// 4. Criação ou recuperação de utilizador na base de dados
-	user, err := h.db.GetUserByName(r.Context(), username)
-	if err != nil || user == nil {
-		if userInfo.Email != "" {
-			user, _ = h.db.GetUserByEmail(r.Context(), userInfo.Email)
-		}
+	var user *database.User
+	// Apenas associa por e-mail se o provedor confirmar email_verified
+	if userInfo.Email != "" && userInfo.EmailVerified {
+		user, _ = h.db.GetUserByEmail(r.Context(), userInfo.Email)
+	}
+
+	// Caso contrário usa identificador único vinculado ao provedor+sub (nunca por display Name arbitrário)
+	oauthUsername := ""
+	if userInfo.Sub != "" {
+		oauthUsername = "oauth_" + provider + "_" + userInfo.Sub
+	} else if userInfo.Login != "" {
+		oauthUsername = "oauth_" + provider + "_" + userInfo.Login
+	} else if userInfo.PreferredUsername != "" {
+		oauthUsername = "oauth_" + provider + "_" + userInfo.PreferredUsername
+	}
+	if len(oauthUsername) > 64 {
+		oauthUsername = oauthUsername[:64]
+	}
+
+	if user == nil && oauthUsername != "" {
+		user, _ = h.db.GetUserByName(r.Context(), oauthUsername)
 	}
 
 	if user == nil {
-		// Registo automático de novo utilizador OAuth
-		pwdHash, _ := auth.HashPassword("oauth_ext_" + stateQuery)
-		newUserID, err := h.db.CreateUser(r.Context(), username, userInfo.Email, pwdHash, auth.RoleViewer|auth.RoleDownload)
+		if oauthUsername == "" {
+			http.Error(w, "Identificador de utilizador OAuth ausente", http.StatusUnauthorized)
+			return
+		}
+		// Registo automático de novo utilizador OAuth com senha aleatória criptográfica
+		randPwd, err := auth.GenerateSessionKey()
+		if err != nil {
+			http.Error(w, "Falha ao gerar credencial OAuth", http.StatusInternalServerError)
+			return
+		}
+		pwdHash, _ := auth.HashPassword(randPwd)
+		verifiedEmail := ""
+		if userInfo.EmailVerified {
+			verifiedEmail = userInfo.Email
+		}
+		newUserID, err := h.db.CreateUser(r.Context(), oauthUsername, verifiedEmail, pwdHash, auth.RoleViewer|auth.RoleDownload)
 		if err != nil {
 			http.Error(w, "Falha ao aprovisionar utilizador OAuth", http.StatusInternalServerError)
 			return
@@ -257,8 +283,13 @@ func (h *Handler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 
 	// 5. Inicia sessão do utilizador com cookie oficial
 	sessionKey, err := auth.GenerateSessionKey()
-	if err == nil {
-		_ = h.db.CreateUserSession(r.Context(), user.ID, sessionKey)
+	if err != nil {
+		http.Error(w, "Falha ao gerar sessão", http.StatusInternalServerError)
+		return
+	}
+	if err := h.db.CreateUserSession(r.Context(), user.ID, sessionKey); err != nil {
+		http.Error(w, "Falha ao persistir sessão", http.StatusInternalServerError)
+		return
 	}
 
 	http.SetCookie(w, &http.Cookie{
@@ -266,6 +297,7 @@ func (h *Handler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 		Value:    sessionKey,
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   isHTTPSRequest(r),
 		MaxAge:   86400 * 30, // 30 dias de validade
 		SameSite: http.SameSiteLaxMode,
 	})

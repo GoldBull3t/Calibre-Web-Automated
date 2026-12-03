@@ -9,6 +9,7 @@
   import FTSView from './lib/FTSView.svelte';
   import MAMView from './lib/MAMView.svelte';
   import SourcesView from './lib/SourcesView.svelte';
+  import WishlistView from './lib/WishlistView.svelte';
   import DuplicatesView from './lib/DuplicatesView.svelte';
   import CWASettingsView from './lib/CWASettingsView.svelte';
   import PluginsView from './lib/PluginsView.svelte';
@@ -16,7 +17,7 @@
   import Toast from './lib/Toast.svelte';
   import { toast } from './lib/toast.js';
   
-  const VALID_TABS = ['library', 'browse', 'shelves', 'fts', 'mam', 'sources', 'duplicates', 'cwa_settings', 'plugins', 'stats'];
+  const VALID_TABS = ['library', 'browse', 'shelves', 'fts', 'mam', 'sources', 'wishlist', 'duplicates', 'cwa_settings', 'plugins', 'stats'];
 
   function getTabFromHash() {
     if (typeof window === 'undefined') return 'library';
@@ -142,7 +143,15 @@
     }
   }
 
+  let booksAbortCtrl = null;
+  let searchDebounceTimer = null;
+
   async function fetchBooks() {
+    if (booksAbortCtrl) {
+      booksAbortCtrl.abort();
+    }
+    const ctrl = new AbortController();
+    booksAbortCtrl = ctrl;
     loadingBooks = true;
     try {
       const url = new URL('/api/books', window.location.origin);
@@ -179,14 +188,23 @@
         url.searchParams.set('format', currentFormat);
       }
 
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: ctrl.signal });
+      if (!res.ok) {
+        return;
+      }
       const data = await res.json();
-      books = data.items || [];
-      totalBooks = data.total || 0;
+      if (ctrl === booksAbortCtrl) {
+        books = data.items || [];
+        totalBooks = data.total || 0;
+      }
     } catch (e) {
-      console.error('Erro ao carregar livros:', e);
+      if (e.name !== 'AbortError') {
+        console.error('Erro ao carregar livros:', e);
+      }
     } finally {
-      loadingBooks = false;
+      if (ctrl === booksAbortCtrl) {
+        loadingBooks = false;
+      }
     }
   }
 
@@ -212,12 +230,21 @@
     currentPage = 1;
     if (activeTab !== 'library') {
       activeTab = 'library';
+      if (typeof window !== 'undefined' && window.location.hash !== '#library') {
+        window.location.hash = '#library';
+      }
     }
-    fetchBooks();
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = setTimeout(() => {
+      fetchBooks();
+    }, 250);
   }
 
   function handleSortChange(event) {
     currentSort = event.detail.sort;
+    if (currentFilter === 'hot' || currentFilter === 'random') {
+      currentFilter = 'all';
+    }
     currentPage = 1;
     fetchBooks();
   }
@@ -362,6 +389,8 @@
       <MAMView {mamStatus} />
     {:else if activeTab === 'sources'}
       <SourcesView />
+    {:else if activeTab === 'wishlist'}
+      <WishlistView />
     {:else if activeTab === 'duplicates'}
       <DuplicatesView />
     {:else if activeTab === 'cwa_settings'}
@@ -375,11 +404,13 @@
 
   <!-- Book Detail Modal -->
   {#if selectedBookId}
-    <BookModal 
-      bookId={selectedBookId} 
-      on:close={() => { selectedBookId = null; }} 
-      on:refresh={fetchBooks}
-    />
+    {#key selectedBookId}
+      <BookModal 
+        bookId={selectedBookId} 
+        on:close={() => { selectedBookId = null; }} 
+        on:refresh={fetchBooks}
+      />
+    {/key}
   {/if}
 
   <!-- Upload Modal -->

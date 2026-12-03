@@ -2,6 +2,7 @@ package backup
 
 import (
 	"archive/zip"
+	"database/sql"
 	"fmt"
 	"io"
 	"os"
@@ -9,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	_ "modernc.org/sqlite"
 )
 
 type BackupInfo struct {
@@ -28,7 +31,7 @@ func CreateBackup(libraryDir, backupDir string) (string, error) {
 		return "", fmt.Errorf("falha ao criar pasta de backups: %w", err)
 	}
 
-	timestamp := time.Now().Format("2006-01-02_150405")
+	timestamp := time.Now().Format("2006-01-02_150405.000000000")
 	backupName := fmt.Sprintf("cwa_backup_%s.zip", timestamp)
 	backupPath := filepath.Join(backupDir, backupName)
 
@@ -44,12 +47,10 @@ func CreateBackup(libraryDir, backupDir string) (string, error) {
 
 	zw := zip.NewWriter(outFile)
 
-	// Ficheiros essenciais para snapshot
+	// Ficheiros essenciais para snapshot (tenta VACUUM INTO a quente primeiro para consistência transacional)
 	targets := []string{
 		"metadata.db",
-		"metadata.db-wal",
 		"app.db",
-		"app.db-wal",
 		"gdrive.db",
 	}
 
@@ -61,14 +62,38 @@ func CreateBackup(libraryDir, backupDir string) (string, error) {
 			continue
 		}
 
-		inF, err := os.Open(src)
+		snapshotPath := src
+		var tmpSnap string
+		if snapFile, sErr := os.CreateTemp(backupDir, "snap-*.db"); sErr == nil {
+			tmpSnap = snapFile.Name()
+			_ = snapFile.Close()
+			_ = os.Remove(tmpSnap)
+			if dbConn, oErr := sql.Open("sqlite", fmt.Sprintf("file:%s?mode=ro&_busy_timeout=5000", src)); oErr == nil {
+				escaped := strings.ReplaceAll(tmpSnap, "'", "''")
+				if _, vErr := dbConn.Exec("VACUUM INTO '" + escaped + "'"); vErr == nil {
+					if sInfo, stErr := os.Stat(tmpSnap); stErr == nil {
+						snapshotPath = tmpSnap
+						info = sInfo
+					}
+				}
+				_ = dbConn.Close()
+			}
+		}
+
+		inF, err := os.Open(snapshotPath)
 		if err != nil {
+			if tmpSnap != "" {
+				_ = os.Remove(tmpSnap)
+			}
 			continue
 		}
 
 		header, err := zip.FileInfoHeader(info)
 		if err != nil {
 			inF.Close()
+			if tmpSnap != "" {
+				_ = os.Remove(tmpSnap)
+			}
 			continue
 		}
 		header.Name = target
@@ -77,11 +102,20 @@ func CreateBackup(libraryDir, backupDir string) (string, error) {
 		w, err := zw.CreateHeader(header)
 		if err != nil {
 			inF.Close()
+			if tmpSnap != "" {
+				_ = os.Remove(tmpSnap)
+			}
 			continue
 		}
 
-		_, _ = io.Copy(w, inF)
+		_, copyErr := io.Copy(w, inF)
 		inF.Close()
+		if tmpSnap != "" {
+			_ = os.Remove(tmpSnap)
+		}
+		if copyErr != nil {
+			return "", fmt.Errorf("falha ao copiar %s para o backup: %w", target, copyErr)
+		}
 		filesIncluded++
 	}
 

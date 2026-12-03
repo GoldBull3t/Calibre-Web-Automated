@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -117,9 +118,27 @@ func (u *Updater) CheckUpdate(ctx context.Context) (*UpdateInfo, error) {
 func isNewerVersion(current, latest string) bool {
 	c := strings.TrimPrefix(strings.TrimSpace(current), "v")
 	l := strings.TrimPrefix(strings.TrimSpace(latest), "v")
-	if c == "" || l == "" {
+	if c == "" || l == "" || c == l {
 		return false
 	}
-	return c != l && l > c
+	cParts := strings.Split(strings.Split(c, "-")[0], ".")
+	lParts := strings.Split(strings.Split(l, "-")[0], ".")
+	maxLen := len(cParts)
+	if len(lParts) > maxLen {
+		maxLen = len(lParts)
+	}
+	for i := 0; i < maxLen; i++ {
+		var cv, lv int
+		if i < len(cParts) {
+			cv, _ = strconv.Atoi(cParts[i])
+		}
+		if i < len(lParts) {
+			lv, _ = strconv.Atoi(lParts[i])
+		}
+		if lv != cv {
+			return lv > cv
+		}
+	}
+	return false
 }
 

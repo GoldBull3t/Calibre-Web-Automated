@@ -260,7 +260,7 @@ func ExtractComicPage(filePath string, pageIndex int) ([]byte, string, error) {
 			}
 			defer rc.Close()
 
-			data, err := io.ReadAll(rc)
+			data, err := io.ReadAll(io.LimitReader(rc, 64*1024*1024))
 			if err != nil {
 				return nil, "", err
 			}

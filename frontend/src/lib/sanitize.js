@@ -13,7 +13,8 @@ export function sanitizeHtml(html) {
 
     const disallowedTags = [
       'script', 'style', 'iframe', 'frame', 'object', 'embed',
-      'form', 'input', 'button', 'select', 'textarea', 'link', 'meta', 'base'
+      'form', 'input', 'button', 'select', 'textarea', 'link', 'meta', 'base',
+      'svg', 'math', 'animate', 'set', 'foreignobject'
     ];
 
     disallowedTags.forEach(tag => {
@@ -26,15 +27,20 @@ export function sanitizeHtml(html) {
       for (let i = el.attributes.length - 1; i >= 0; i--) {
         const attr = el.attributes[i];
         const name = attr.name.toLowerCase();
-        const value = attr.value.trim().toLowerCase();
+        const normalizedValue = attr.value.replace(/[\s\u0000-\u001f]+/g, '').toLowerCase();
 
-        // Remove handlers inline on*
-        if (name.startsWith('on')) {
+        // Remove handlers inline on* e atributo style
+        if (name.startsWith('on') || name === 'style') {
           el.removeAttribute(attr.name);
         }
-        // Remove esquemas javascript:, vbscript: e data: não-imagem
-        else if (['href', 'src', 'action', 'formaction', 'xlink:href'].includes(name)) {
-          if (value.startsWith('javascript:') || value.startsWith('vbscript:') || (value.startsWith('data:') && !value.startsWith('data:image/'))) {
+        // Remove esquemas javascript:, vbscript: e data: não-imagem segura (bloqueia svg+xml)
+        else if (['href', 'src', 'action', 'formaction', 'xlink:href', 'srcset', 'poster'].includes(name)) {
+          if (
+            normalizedValue.startsWith('javascript:') ||
+            normalizedValue.startsWith('vbscript:') ||
+            normalizedValue.startsWith('data:image/svg+xml') ||
+            (normalizedValue.startsWith('data:') && !normalizedValue.startsWith('data:image/'))
+          ) {
             el.removeAttribute(attr.name);
           }
         }

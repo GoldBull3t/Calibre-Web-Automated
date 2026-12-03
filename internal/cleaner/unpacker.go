@@ -116,12 +116,17 @@ func extractZipSafe(zipPath, targetDir string) ([]string, error) {
 			continue
 		}
 
-		_, copyErr := io.Copy(outFile, rc)
+		// Limite por ficheiro (512 MB) para prevenir Zip Bombs
+		const maxExtractBytes = 512 * 1024 * 1024
+		limited := io.LimitReader(rc, maxExtractBytes+1)
+		n, copyErr := io.Copy(outFile, limited)
 		rc.Close()
-		outFile.Close()
+		closeErr := outFile.Close()
 
-		if copyErr == nil {
+		if copyErr == nil && closeErr == nil && n <= maxExtractBytes {
 			files = append(files, cleanDest)
+		} else {
+			_ = os.Remove(cleanDest)
 		}
 	}
 

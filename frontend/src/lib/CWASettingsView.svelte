@@ -198,8 +198,12 @@
     actionMessage = 'A iniciar conversão de biblioteca em segundo plano...';
     try {
       const res = await fetch('/api/convert/start', { method: 'POST' });
-      const data = await res.json();
-      actionMessage = 'Conversão de biblioteca agendada com sucesso!';
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        actionMessage = data.message || 'Conversão de biblioteca agendada com sucesso!';
+      } else {
+        actionMessage = data.error || 'Erro ao agendar conversão.';
+      }
     } catch (e) {
       actionMessage = 'Erro ao agendar conversão.';
     } finally {
@@ -344,8 +348,8 @@
             {#each backups as b}
               <tr>
                 <td><strong>{b.filename}</strong></td>
-                <td><code class="size-txt">{b.size || '3.2 MB'}</code></td>
-                <td>{b.created ? new Date(b.created).toLocaleString() : 'Recente'}</td>
+                <td><code class="size-txt">{b.size_human || '—'}</code></td>
+                <td>{b.created_at ? new Date(b.created_at).toLocaleString() : 'Recente'}</td>
                 <td>
                   <div class="btn-group">
                     <button class="btn btn-secondary btn-sm" on:click={() => downloadBackup(b.filename)}>

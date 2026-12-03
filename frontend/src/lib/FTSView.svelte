@@ -16,10 +16,15 @@
     loading = true;
     try {
       const res = await fetch(`/api/search/fts?q=${encodeURIComponent(query.trim())}`);
-      const data = await res.json();
-      results = data.results || [];
-      count = data.count || 0;
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        results = data.results || [];
+        count = data.count || 0;
+      } else {
+        reindexMessage = data.error || 'Erro na pesquisa FTS.';
+      }
     } catch (e) {
+      reindexMessage = 'Erro de comunicação na pesquisa FTS.';
       console.error(e);
     } finally {
       loading = false;
@@ -37,8 +42,12 @@
     reindexMessage = 'A reindexar ficheiros EPUB na base FTS5...';
     try {
       const res = await fetch('/api/search/fts/reindex', { method: 'POST' });
-      const data = await res.json();
-      reindexMessage = data.message || 'Reindexação iniciada!';
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        reindexMessage = data.message || 'Reindexação iniciada!';
+      } else {
+        reindexMessage = data.error || 'Sem permissão ou erro ao iniciar reindexação.';
+      }
     } catch (e) {
       reindexMessage = 'Erro ao iniciar reindexação.';
     } finally {

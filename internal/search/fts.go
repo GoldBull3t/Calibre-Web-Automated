@@ -58,7 +58,12 @@ func (idx *Indexer) ensureTable() error {
 }
 
 func (idx *Indexer) IndexBookEPUB(ctx context.Context, bookID int64, title, author, relPath, fileName string) error {
-	fullPath := filepath.Join(idx.booksDir, filepath.FromSlash(relPath), fileName)
+	cleanBase := filepath.Clean(idx.booksDir)
+	fullPath := filepath.Clean(filepath.Join(cleanBase, filepath.FromSlash(relPath), filepath.Base(fileName)))
+	rel, relErr := filepath.Rel(cleanBase, fullPath)
+	if relErr != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("caminho EPUB fora da biblioteca: %s", relPath)
+	}
 	text, err := extractEPUBText(fullPath)
 	if err != nil {
 		return fmt.Errorf("erro ao extrair texto do epub %s: %w", fullPath, err)
@@ -71,14 +76,24 @@ func (idx *Indexer) IndexBookEPUB(ctx context.Context, bookID int64, title, auth
 	idx.mu.Lock()
 	defer idx.mu.Unlock()
 
-	_, _ = idx.db.ExecContext(ctx, "DELETE FROM books_fts WHERE book_id = ?", bookID)
+	tx, err := idx.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
 
-	_, err = idx.db.ExecContext(ctx, `
+	if _, err := tx.ExecContext(ctx, "DELETE FROM books_fts WHERE book_id = ?", bookID); err != nil {
+		return err
+	}
+
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO books_fts (book_id, title, author, content)
 		VALUES (?, ?, ?, ?)
-	`, bookID, title, author, text)
+	`, bookID, title, author, text); err != nil {
+		return err
+	}
 
-	return err
+	return tx.Commit()
 }
 
 func (idx *Indexer) Search(ctx context.Context, query string, limit int) ([]FTSResult, error) {
