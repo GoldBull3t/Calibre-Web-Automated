@@ -1,6 +1,6 @@
 <script>
   // @ts-nocheck
-  import { createEventDispatcher } from 'svelte';
+  import { createEventDispatcher, onDestroy } from 'svelte';
   import { toast } from './toast.js';
   import CWASettingsView from './CWASettingsView.svelte';
   import FTSView from './FTSView.svelte';
@@ -141,6 +141,37 @@
   $: if (subTab === 'users' && users.length === 0 && !loadingUsers && !usersError) {
     loadUsers();
   }
+
+  let liveEvents = [];
+  let eventSource = null;
+
+  function startEventStream() {
+    if (eventSource || typeof EventSource === 'undefined') return;
+    eventSource = new EventSource('/api/events');
+    const record = (type, e) => {
+      let msg = e.data;
+      try {
+        const parsed = JSON.parse(e.data);
+        msg = parsed.message || parsed.title || e.data;
+      } catch {}
+      liveEvents = [{ time: new Date().toLocaleTimeString('pt-PT'), type, msg }, ...liveEvents].slice(0, 80);
+    };
+    ['book.ingested', 'book.cover_updated', 'source.download', 'cwa.convert', 'cwa.fixer'].forEach(ev => {
+      eventSource.addEventListener(ev, (e) => record(ev, e));
+    });
+    eventSource.onmessage = (e) => record('evento', e);
+  }
+
+  $: if (subTab === 'events') {
+    startEventStream();
+  }
+
+  onDestroy(() => {
+    if (eventSource) {
+      eventSource.close();
+      eventSource = null;
+    }
+  });
 </script>
 
 <div class="hub-container">
@@ -159,6 +190,9 @@
     </button>
     <button type="button" class="hub-tab" class:active={subTab === 'users'} on:click={() => subTab = 'users'}>
       Utilizadores
+    </button>
+    <button type="button" class="hub-tab" class:active={subTab === 'events'} on:click={() => subTab = 'events'}>
+      Eventos em Direto
     </button>
     <button type="button" class="hub-tab" class:active={subTab === 'stats'} on:click={() => subTab = 'stats'}>
       Estatísticas
@@ -278,6 +312,29 @@
                 {savingUser ? 'A guardar...' : 'Guardar Permissões'}
               </button>
             </div>
+          </div>
+        {/if}
+      </div>
+    {:else if subTab === 'events'}
+      <div class="users-panel">
+        <div class="users-head">
+          <div>
+            <h2 class="editorial-title">Monitor de Eventos em Tempo Real (SSE)</h2>
+            <p>Acompanhar ingestão, capas, transferências e conversões em direto.</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" on:click={() => liveEvents = []}>Limpar</button>
+        </div>
+        {#if liveEvents.length === 0}
+          <p class="users-msg">Ligado a <code>/api/events</code>. À espera de novos eventos do servidor...</p>
+        {:else}
+          <div style="display:flex; flex-direction:column; gap:6px; max-height:420px; overflow-y:auto;">
+            {#each liveEvents as ev}
+              <div style="display:flex; gap:10px; padding:8px 12px; border-radius:8px; background:var(--bg-primary); border:1px solid var(--border-primary); font-size:12px;">
+                <span style="color:var(--text-muted); font-family:var(--font-mono);">{ev.time}</span>
+                <span class="badge badge-accent">{ev.type}</span>
+                <span style="color:var(--text-primary);">{ev.msg}</span>
+              </div>
+            {/each}
           </div>
         {/if}
       </div>

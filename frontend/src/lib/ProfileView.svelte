@@ -19,6 +19,30 @@
   let offlineBooks = [];
   $: offlineTotalMB = (offlineBooks.reduce((acc, b) => acc + (b.sizeBytes || 0), 0) / (1024 * 1024)).toFixed(1);
 
+  let readingGoal = Number((typeof localStorage !== 'undefined' && localStorage.getItem('cwa_reading_goal')) || 24);
+  let booksReadCount = 0;
+  $: goalPct = readingGoal > 0 ? Math.min(100, Math.round((booksReadCount / readingGoal) * 100)) : 0;
+
+  function saveGoal() {
+    try { localStorage.setItem('cwa_reading_goal', String(readingGoal)); } catch {}
+    toast.success(`Meta anual atualizada para ${readingGoal} livros!`);
+  }
+
+  async function loadStats() {
+    try {
+      const res = await fetch('/api/stats/overview');
+      if (res.ok) {
+        const d = await res.json();
+        booksReadCount = d.read_books || d.books_read || 0;
+      }
+    } catch {}
+  }
+
+  function copySyncUrl(path = '') {
+    const url = (typeof window !== 'undefined' ? window.location.origin : '') + path;
+    navigator.clipboard?.writeText(url).then(() => toast.success('URL copiado!')).catch(() => {});
+  }
+
   async function loadOfflineBooks() {
     offlineBooks = await listOfflineBooks();
   }
@@ -117,6 +141,7 @@
     loadUser();
     loadPasskeys();
     loadOfflineBooks();
+    loadStats();
   });
 </script>
 
@@ -211,10 +236,32 @@
       </div>
 
       <div class="profile-card">
-        <h2 class="editorial-title">Sincronização</h2>
+        <h2 class="editorial-title">Meta de Leitura Anual</h2>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <input type="number" min="1" max="500" bind:value={readingGoal} style="width:72px; height:34px; background:var(--bg-primary); border:1px solid var(--border-secondary); border-radius:6px; color:var(--text-primary); padding:0 8px; text-align:center;" />
+          <span class="muted" style="flex:1;">livros por ano ({booksReadCount} lidos • {goalPct}%)</span>
+          <button type="button" class="btn btn-secondary btn-sm" on:click={saveGoal}>Guardar</button>
+        </div>
+        <div style="height:8px; border-radius:999px; background:var(--bg-primary); overflow:hidden; border:1px solid var(--border-primary);">
+          <div style="height:100%; width:{goalPct}%; background:var(--accent); transition:width 0.3s ease;"></div>
+        </div>
+      </div>
+
+      <div class="profile-card">
+        <h2 class="editorial-title">KOReader, Kobo & OPDS</h2>
         <p class="muted">
-          O progresso dos leitores EPUB e PDF, os teus sublinhados e o endpoint KOReader Sync ficam associados automaticamente à tua conta.
+          Configura o teu e-reader com os endereços abaixo para sincronizar progresso e catálogo automaticamente:
         </p>
+        <div class="pk-list">
+          <div class="pk-row">
+            <span><strong>KOReader Sync</strong></span>
+            <button type="button" class="btn btn-secondary btn-sm" on:click={() => copySyncUrl('')}>Copiar URL</button>
+          </div>
+          <div class="pk-row">
+            <span><strong>Catálogo OPDS</strong></span>
+            <button type="button" class="btn btn-secondary btn-sm" on:click={() => copySyncUrl('/opds')}>Copiar /opds</button>
+          </div>
+        </div>
         {#if currentUser?.downloads !== undefined}
           <div class="stat-pill">Transferências registadas: <strong>{currentUser.downloads}</strong></div>
         {/if}
