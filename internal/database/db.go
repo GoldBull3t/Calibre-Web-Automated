@@ -1558,6 +1558,80 @@ func (d *DB) GetBookmark(ctx context.Context, userID, bookID int64, format strin
 	return bookmarkKey, err
 }
 
+// ContinueReadingItem representa um livro em progresso de leitura para a prateleira "A Ler Agora".
+type ContinueReadingItem struct {
+	BookID      int64    `json:"book_id"`
+	Title       string   `json:"title"`
+	Authors     []string `json:"authors"`
+	Format      string   `json:"format"`
+	BookmarkKey string   `json:"bookmark_key"`
+	ReadStatus  bool     `json:"read_status"`
+}
+
+// ListContinueReading devolve os últimos livros abertos pelo utilizador com bookmark guardado.
+func (d *DB) ListContinueReading(ctx context.Context, userID int64, limit int) ([]ContinueReadingItem, error) {
+	if d.appPool == nil || userID <= 0 {
+		return []ContinueReadingItem{}, nil
+	}
+	if limit <= 0 || limit > 20 {
+		limit = 6
+	}
+	rows, err := d.appPool.QueryContext(ctx, `
+		SELECT book_id, format, bookmark_key
+		FROM bookmark
+		WHERE user_id = ? AND bookmark_key != ''
+		ORDER BY id DESC
+		LIMIT ?
+	`, userID, limit*2)
+	if err != nil {
+		return nil, err
+	}
+	type rawMark struct {
+		bookID int64
+		format string
+		key    string
+	}
+	var marks []rawMark
+	seen := make(map[int64]bool)
+	for rows.Next() {
+		var m rawMark
+		if err := rows.Scan(&m.bookID, &m.format, &m.key); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if seen[m.bookID] {
+			continue
+		}
+		seen[m.bookID] = true
+		marks = append(marks, m)
+		if len(marks) >= limit {
+			break
+		}
+	}
+	rows.Close()
+
+	out := make([]ContinueReadingItem, 0, len(marks))
+	for _, m := range marks {
+		book, err := d.GetBookByID(ctx, m.bookID)
+		if err != nil || book == nil {
+			continue
+		}
+		isRead, _, _ := d.GetBookUserState(ctx, userID, m.bookID)
+		if isRead {
+			continue
+		}
+		out = append(out, ContinueReadingItem{
+			BookID:      book.ID,
+			Title:       book.Title,
+			Authors:     book.Authors,
+			Format:      strings.ToLower(m.format),
+			BookmarkKey: m.key,
+			ReadStatus:  isRead,
+		})
+	}
+	return out, nil
+}
+
 // GetBookUserState retorna (isRead, isArchived) para o utilizador.
 func (d *DB) GetBookUserState(ctx context.Context, userID, bookID int64) (bool, bool, error) {
 	if d.appPool == nil || userID <= 0 {

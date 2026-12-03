@@ -6,20 +6,17 @@
   import BookModal from './lib/BookModal.svelte';
   import BrowseView from './lib/BrowseView.svelte';
   import ShelvesView from './lib/ShelvesView.svelte';
-  import FTSView from './lib/FTSView.svelte';
-  import MAMView from './lib/MAMView.svelte';
-  import SourcesView from './lib/SourcesView.svelte';
-  import WishlistView from './lib/WishlistView.svelte';
-  import DuplicatesView from './lib/DuplicatesView.svelte';
-  import CWASettingsView from './lib/CWASettingsView.svelte';
-  import PluginsView from './lib/PluginsView.svelte';
-  import StatsView from './lib/StatsView.svelte';
+  import AcquireView from './lib/AcquireView.svelte';
+  import SystemView from './lib/SystemView.svelte';
   import EpubReader from './lib/EpubReader.svelte';
   import PdfReader from './lib/PdfReader.svelte';
   import Toast from './lib/Toast.svelte';
   import { toast } from './lib/toast.js';
   
-  const VALID_TABS = ['library', 'browse', 'shelves', 'fts', 'mam', 'sources', 'wishlist', 'duplicates', 'cwa_settings', 'plugins', 'stats'];
+  const VALID_TABS = ['library', 'browse', 'shelves', 'acquire', 'system', 'fts', 'mam', 'sources', 'wishlist', 'duplicates', 'cwa_settings', 'plugins', 'stats'];
+
+  const ACQUIRE_TABS = ['sources', 'wishlist', 'mam'];
+  const SYSTEM_TABS = ['cwa_settings', 'fts', 'duplicates', 'plugins', 'stats'];
 
   function getTabFromHash() {
     if (typeof window === 'undefined') return 'library';
@@ -28,6 +25,11 @@
   }
 
   let activeTab = getTabFromHash();
+  let acquireSubTab = ACQUIRE_TABS.includes(activeTab) ? activeTab : 'sources';
+  let systemSubTab = SYSTEM_TABS.includes(activeTab) ? activeTab : 'cwa_settings';
+  if (ACQUIRE_TABS.includes(activeTab)) activeTab = 'acquire';
+  if (SYSTEM_TABS.includes(activeTab)) activeTab = 'system';
+  let continueReading = [];
   let searchQuery = '';
   let theme = localStorage.getItem('cwa_theme') || 'dark';
   let currentUser = null;
@@ -69,9 +71,25 @@
 
   function onHashChange() {
     const tab = getTabFromHash();
-    if (tab !== activeTab) {
+    if (ACQUIRE_TABS.includes(tab)) {
+      acquireSubTab = tab;
+      activeTab = 'acquire';
+    } else if (SYSTEM_TABS.includes(tab)) {
+      systemSubTab = tab;
+      activeTab = 'system';
+    } else if (tab !== activeTab) {
       activeTab = tab;
     }
+  }
+
+  async function fetchContinueReading() {
+    try {
+      const res = await fetch('/api/books/continue-reading');
+      if (res.ok) {
+        const data = await res.json();
+        continueReading = data.items || [];
+      }
+    } catch {}
   }
 
   async function fetchCurrentUser() {
@@ -130,6 +148,7 @@
     if (typeof window !== 'undefined' && window.location.pathname.startsWith('/read/')) {
       window.history.pushState({}, '', '/');
     }
+    fetchContinueReading();
   }
 
   onMount(async () => {
@@ -138,6 +157,7 @@
     syncReaderFromPath();
     await Promise.all([
       fetchBooks(),
+      fetchContinueReading(),
       fetchMAMStatus(),
       fetchCurrentUser()
     ]);
@@ -424,11 +444,13 @@
         {currentSort} 
         {currentFilter}
         {currentFilterTitle}
+        {continueReading}
         loading={loadingBooks}
         on:sortChange={handleSortChange}
         on:filterChange={handleFilterChange}
         on:pageChange={handlePageChange}
         on:selectBook={handleSelectBook}
+        on:readBook={(e) => openReader(e.detail.bookId, e.detail.format || '', e.detail.book || null)}
         on:clearCustomFilter={() => { clearCustomFilters(); fetchBooks(); }}
         on:refresh={fetchBooks}
       />
@@ -436,22 +458,10 @@
       <BrowseView on:filterSelect={handleFilterSelect} />
     {:else if activeTab === 'shelves'}
       <ShelvesView on:shelfSelect={handleShelfSelect} />
-    {:else if activeTab === 'fts'}
-      <FTSView on:selectBook={handleSelectBook} />
-    {:else if activeTab === 'mam'}
-      <MAMView {mamStatus} />
-    {:else if activeTab === 'sources'}
-      <SourcesView />
-    {:else if activeTab === 'wishlist'}
-      <WishlistView />
-    {:else if activeTab === 'duplicates'}
-      <DuplicatesView />
-    {:else if activeTab === 'cwa_settings'}
-      <CWASettingsView />
-    {:else if activeTab === 'plugins'}
-      <PluginsView />
-    {:else if activeTab === 'stats'}
-      <StatsView />
+    {:else if activeTab === 'acquire'}
+      <AcquireView {mamStatus} bind:subTab={acquireSubTab} />
+    {:else if activeTab === 'system'}
+      <SystemView bind:subTab={systemSubTab} on:selectBook={handleSelectBook} />
     {/if}
   </main>
 

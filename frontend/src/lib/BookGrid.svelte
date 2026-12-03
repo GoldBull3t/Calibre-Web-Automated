@@ -12,6 +12,15 @@
   export let currentFilter = 'all'; // 'all', 'read', 'unread', 'hot', 'random'
   export let currentFilterTitle = '';
   export let loading = false;
+  export let continueReading = [];
+
+  function formatReadingPos(item) {
+    if (!item?.bookmark_key) return (item?.format || 'EPUB').toUpperCase();
+    if (item.bookmark_key.startsWith('page:')) {
+      return `PDF • Pág. ${item.bookmark_key.replace('page:', '')}`;
+    }
+    return `${(item.format || 'EPUB').toUpperCase()} • Em curso`;
+  }
 
   const dispatch = createEventDispatcher();
 
@@ -99,6 +108,39 @@
 </script>
 
 <div class="grid-view">
+  {#if continueReading.length > 0 && currentPage === 1 && currentFilter === 'all' && !currentFilterTitle}
+    <section class="continue-section" aria-label="A Ler Agora">
+      <div class="continue-header">
+        <h2 class="editorial-title">A Ler Agora</h2>
+        <span class="continue-sub">Retoma exatamente onde ficaste</span>
+      </div>
+      <div class="continue-strip">
+        {#each continueReading as item (item.book_id)}
+          <div class="continue-card">
+            <img
+              src="/cover/{item.book_id}"
+              alt={item.title}
+              class="continue-cover"
+              on:error={(e) => { e.target.src = '/static/generic_cover.svg'; }}
+            />
+            <div class="continue-meta">
+              <div class="continue-title editorial-title" title={item.title}>{item.title}</div>
+              <div class="continue-author">{item.authors?.length ? item.authors.join(', ') : 'Autor Desconhecido'}</div>
+              <div class="continue-pos">{formatReadingPos(item)}</div>
+              <button
+                type="button"
+                class="btn btn-primary btn-sm continue-btn"
+                on:click={() => dispatch('readBook', { bookId: item.book_id, format: item.format })}
+              >
+                Continuar
+              </button>
+            </div>
+          </div>
+        {/each}
+      </div>
+    </section>
+  {/if}
+
   <!-- Controls Bar -->
   <div class="controls-bar glass">
     <div class="controls-left">
@@ -191,6 +233,7 @@
           isSelected={selectedIds.has(book.id)}
           on:select={handleSelectBook} 
           on:toggleSelect={toggleBookSelect}
+          on:read={(e) => dispatch('readBook', { bookId: e.detail.book.id, book: e.detail.book })}
         />
       {/each}
     </div>
@@ -253,23 +296,65 @@
 
 <style>
   .grid-view {
-    max-width: 1750px;
+    max-width: 1440px;
     margin: 0 auto;
-    padding: 20px 24px;
+    padding: 20px 24px 72px;
     display: flex;
     flex-direction: column;
     gap: 18px;
     position: relative;
   }
 
+  .continue-section { margin-bottom: 4px; }
+  .continue-header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+  .continue-header h2 { font-size: 20px; font-weight: 700; color: var(--text-primary); }
+  .continue-sub { font-size: 12px; color: var(--text-muted); }
+
+  .continue-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 14px;
+  }
+
+  .continue-card {
+    display: flex;
+    gap: 12px;
+    padding: 12px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-primary);
+    border-radius: var(--radius-lg);
+    align-items: center;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+  }
+
+  .continue-card:hover {
+    border-color: var(--border-secondary);
+    transform: translateY(-2px);
+  }
+
+  .continue-cover {
+    width: 60px;
+    height: 90px;
+    object-fit: cover;
+    border-radius: 5px;
+    flex-shrink: 0;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .continue-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+  .continue-title { font-size: 14px; font-weight: 700; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .continue-author { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .continue-pos { font-size: 11px; font-weight: 600; color: var(--accent); }
+  .continue-btn { margin-top: 4px; height: 28px !important; padding: 0 12px !important; font-size: 12px !important; align-self: flex-start; }
+
   .controls-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 10px 16px;
-    border-radius: 8px;
-    background: rgba(18, 25, 38, 0.75);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: var(--radius-md);
+    background: var(--bg-card);
+    border: 1px solid var(--border-primary);
     flex-wrap: wrap;
     gap: 12px;
   }

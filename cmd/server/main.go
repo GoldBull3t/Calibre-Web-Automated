@@ -407,6 +407,7 @@ func main() {
 	mux.HandleFunc("POST /api/reader/progress/{id}", h.ReaderSaveProgress)
 	mux.HandleFunc("GET /api/me", h.APICurrentUser)
 	mux.HandleFunc("GET /api/books", h.APIGetBooks)
+	mux.HandleFunc("GET /api/books/continue-reading", h.APIContinueReading)
 	mux.HandleFunc("GET /api/books/{id}", h.APIGetBook)
 	mux.HandleFunc("GET /api/books/{id}/annotations", h.APIListAnnotations)
 	mux.HandleFunc("POST /api/books/{id}/annotations", h.APIAddAnnotation)

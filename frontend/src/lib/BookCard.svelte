@@ -23,7 +23,7 @@
 
   function onRead(e) {
     e.stopPropagation();
-    window.location.href = `/read/${book.id}`;
+    dispatch('read', { book });
   }
 
   function onDownload(e, format) {
@@ -158,6 +158,7 @@
     width: 100%;
     aspect-ratio: 2 / 3;
     overflow: hidden;
+    box-shadow: inset 4px 0 12px rgba(0, 0, 0, 0.28);
     background: rgba(0, 0, 0, 0.2);
   }
 

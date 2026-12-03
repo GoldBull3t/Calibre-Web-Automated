@@ -847,6 +847,23 @@ func (h *Handler) APIDeleteAnnotation(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
 }
 
+// APIContinueReading devolve os últimos livros em leitura do utilizador atual.
+func (h *Handler) APIContinueReading(w http.ResponseWriter, r *http.Request) {
+	u := h.CurrentUser(r)
+	if u == nil {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
+		return
+	}
+	items, err := h.db.ListContinueReading(r.Context(), u.ID, 6)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
+}
+
 // EmailStat devolve o status do envio de e-mails.
 func (h *Handler) EmailStat(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
