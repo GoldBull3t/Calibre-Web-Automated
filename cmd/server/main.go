@@ -124,6 +124,9 @@ func main() {
 		log.Printf("[WARN] Falha ao inicializar SPA: %v", spaErr)
 	}
 	hasSPA := spaHandler != nil && spaHandler.HasAssets()
+	if hasSPA {
+		h.SetSPA(spaHandler)
+	}
 
 	mux := http.NewServeMux()
 
@@ -242,6 +245,7 @@ func main() {
 	mux.HandleFunc("POST /edit-book/delete/{id}", h.DeleteBook)
 	mux.HandleFunc("POST /ajax/toggleread/{id}", h.ToggleRead)
 	mux.HandleFunc("POST /ajax/togglearchived/{id}", h.ToggleArchived)
+	mux.HandleFunc("GET /ajax/bookmark/{id}/{format}", h.GetBookmark)
 	mux.HandleFunc("POST /ajax/bookmark/{id}/{format}", h.Bookmark)
 	mux.HandleFunc("GET /ajax/emailstat", h.EmailStat)
 	mux.HandleFunc("GET /ajax/listbooks", h.ListBooksJSON)

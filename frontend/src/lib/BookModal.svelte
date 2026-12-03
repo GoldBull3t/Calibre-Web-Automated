@@ -104,8 +104,8 @@
     dispatch('close');
   }
 
-  function onRead() {
-    window.location.href = `/read/${bookId}`;
+  function onRead(format = '') {
+    dispatch('read', { bookId, format, book });
   }
 
   function onDownload(format) {

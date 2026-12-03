@@ -14,6 +14,8 @@
   import CWASettingsView from './lib/CWASettingsView.svelte';
   import PluginsView from './lib/PluginsView.svelte';
   import StatsView from './lib/StatsView.svelte';
+  import EpubReader from './lib/EpubReader.svelte';
+  import PdfReader from './lib/PdfReader.svelte';
   import Toast from './lib/Toast.svelte';
   import { toast } from './lib/toast.js';
   
@@ -48,6 +50,7 @@
   let loadingBooks = true;
 
   let selectedBookId = null;
+  let readerState = null;
   let mamStatus = null;
   let showUploadModal = false;
   let uploadFiles = null;
@@ -82,8 +85,57 @@
     }
   }
 
+  function syncReaderFromPath() {
+    if (typeof window === 'undefined') return;
+    const m = window.location.pathname.match(/^\/read\/(\d+)(?:\/([a-zA-Z0-9]+))?/);
+    if (m) {
+      openReader(Number(m[1]), (m[2] || '').toLowerCase(), null, false);
+    } else if (readerState) {
+      readerState = null;
+    }
+  }
+
+  async function openReader(bookId, fmt = '', bookObj = null, pushUrl = true) {
+    let bookData = bookObj;
+    if (!bookData) {
+      try {
+        const res = await fetch(`/api/books/${bookId}`);
+        if (res.ok) bookData = await res.json();
+      } catch {}
+    }
+
+    let resolvedFmt = (fmt || '').toLowerCase();
+    if (!resolvedFmt && bookData?.formats?.length) {
+      const fmts = bookData.formats.map(f => (f.format || '').toLowerCase());
+      if (fmts.includes('epub')) resolvedFmt = 'epub';
+      else if (fmts.includes('pdf')) resolvedFmt = 'pdf';
+      else resolvedFmt = fmts[0];
+    }
+    if (!resolvedFmt) resolvedFmt = 'epub';
+
+    if (resolvedFmt === 'cbz' || resolvedFmt === 'cbr') {
+      window.location.href = `/read/${bookId}/${resolvedFmt}`;
+      return;
+    }
+
+    if (pushUrl && typeof window !== 'undefined') {
+      window.history.pushState({}, '', `/read/${bookId}/${resolvedFmt}`);
+    }
+    selectedBookId = null;
+    readerState = { bookId, format: resolvedFmt, book: bookData };
+  }
+
+  function closeReader() {
+    readerState = null;
+    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/read/')) {
+      window.history.pushState({}, '', '/');
+    }
+  }
+
   onMount(async () => {
     window.addEventListener('hashchange', onHashChange);
+    window.addEventListener('popstate', syncReaderFromPath);
+    syncReaderFromPath();
     await Promise.all([
       fetchBooks(),
       fetchMAMStatus(),
@@ -95,6 +147,7 @@
   onDestroy(() => {
     if (typeof window !== 'undefined') {
       window.removeEventListener('hashchange', onHashChange);
+      window.removeEventListener('popstate', syncReaderFromPath);
     }
     if (sseSource) {
       sseSource.close();
@@ -408,8 +461,20 @@
       <BookModal 
         bookId={selectedBookId} 
         on:close={() => { selectedBookId = null; }} 
+        on:read={(e) => openReader(e.detail.bookId, e.detail.format, e.detail.book)}
         on:refresh={fetchBooks}
       />
+    {/key}
+  {/if}
+
+  <!-- Modern EPUB / PDF Reader Overlay -->
+  {#if readerState}
+    {#key `${readerState.bookId}-${readerState.format}`}
+      {#if readerState.format === 'pdf'}
+        <PdfReader bookId={readerState.bookId} book={readerState.book} onClose={closeReader} />
+      {:else}
+        <EpubReader bookId={readerState.bookId} book={readerState.book} format={readerState.format} onClose={closeReader} />
+      {/if}
     {/key}
   {/if}
 

@@ -17,6 +17,7 @@ import (
 	"github.com/crocodilestick/calibre-web-go/internal/plugins"
 	"github.com/crocodilestick/calibre-web-go/internal/search"
 	"github.com/crocodilestick/calibre-web-go/internal/sources"
+	"github.com/crocodilestick/calibre-web-go/internal/spa"
 	"github.com/flosch/pongo2/v6"
 )
 
@@ -62,6 +63,7 @@ type Handler struct {
 	sourcesMgr     *sources.Manager
 	dlQueue        *sources.DownloadQueue
 	coverCache     *cache.ByteLRUCache
+	spa            *spa.Handler
 	gridTpl        *pongo2.Template
 	detailTpl      *pongo2.Template
 	modalTpl       *pongo2.Template
@@ -332,6 +334,7 @@ func (h *Handler) RecoveryMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// SetSPA regista o handler SPA para servir leitores modernos em Svelte diretamente nas rotas /read/*.
 // CSRFMiddleware valida Origin/Referer/Sec-Fetch-Site em pedidos mutáveis (POST/PUT/DELETE/PATCH).
 func (h *Handler) CSRFMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -355,4 +358,9 @@ func (h *Handler) CSRFMiddleware(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// SetSPA regista o handler SPA para servir leitores modernos em Svelte diretamente nas rotas /read/*.
+func (h *Handler) SetSPA(s *spa.Handler) {
+	h.spa = s
 }

@@ -437,6 +437,15 @@ func (h *Handler) ReaderWeb(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.URL.Query().Get("classic") != "1" && h.spa != nil && h.spa.HasAssets() {
+		wantPDF := strings.EqualFold(format, "pdf") || (hasPDF && !hasEPUB && format == "")
+		wantEPUB := strings.EqualFold(format, "epub") || strings.EqualFold(format, "kepub") || (hasEPUB && format == "")
+		if wantPDF || wantEPUB {
+			h.spa.ServeHTTP(w, r)
+			return
+		}
+	}
+
 	if strings.EqualFold(format, "pdf") || (hasPDF && !hasEPUB && format == "") {
 		h.PDFReaderWeb(w, r, id, book)
 		return
@@ -705,6 +714,27 @@ func (h *Handler) ToggleArchived(w http.ResponseWriter, r *http.Request) {
 }
 
 // Bookmark guarda posição do leitor no formato indicado.
+func (h *Handler) GetBookmark(w http.ResponseWriter, r *http.Request) {
+	u := h.CurrentUser(r)
+	if u == nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	idStr := r.PathValue("id")
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	format := r.PathValue("format")
+	saved, _ := h.db.GetBookmark(r.Context(), u.ID, id, format)
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"bookmark": saved,
+	})
+}
+
 func (h *Handler) Bookmark(w http.ResponseWriter, r *http.Request) {
 	u := h.CurrentUser(r)
 	if u == nil {
