@@ -28,6 +28,10 @@ func (h *Handler) Admin(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
+	if h.spa != nil && h.spa.HasAssets() {
+		h.spa.ServeHTTP(w, r)
+		return
+	}
 	totalBooks, totalAuthors, totalSeries, _ := h.db.GetStats(r.Context())
 	users, _ := h.db.GetUsers(r.Context())
 
@@ -40,6 +44,20 @@ func (h *Handler) Admin(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_ = h.adminTpl.ExecuteWriter(ctx, w)
+}
+
+// APIAdminUsers devolve a lista de utilizadores para o painel Sistema da SPA.
+func (h *Handler) APIAdminUsers(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
+	users, err := h.db.GetUsers(r.Context())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"users": users})
 }
 
 // Tasks entrega a página de monitorização de tarefas do Calibre-Web.

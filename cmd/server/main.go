@@ -432,6 +432,7 @@ func main() {
 	mux.HandleFunc("DELETE /api/wishlist/{id}", h.APIDeleteWishlist)
 	mux.HandleFunc("POST /api/wishlist/check", h.APICheckWishlist)
 	mux.HandleFunc("GET /api/admin/plugins", h.PluginsList)
+	mux.HandleFunc("GET /api/admin/users", h.APIAdminUsers)
 	mux.HandleFunc("POST /api/admin/plugins/upload", h.PluginsUpload)
 	mux.HandleFunc("POST /api/admin/plugins/toggle/{filename}", h.PluginsToggle)
 	mux.HandleFunc("GET /api/authors", h.APIGetAuthors)

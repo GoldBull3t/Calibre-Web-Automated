@@ -111,6 +111,11 @@
       readerState = null;
       return;
     }
+    if (window.location.pathname.startsWith('/admin')) {
+      activeTab = 'system';
+      readerState = null;
+      return;
+    }
     const m = window.location.pathname.match(/^\/read\/(\d+)(?:\/([a-zA-Z0-9]+))?/);
     if (m) {
       openReader(Number(m[1]), (m[2] || '').toLowerCase(), null, false);

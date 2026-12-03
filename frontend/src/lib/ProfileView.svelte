@@ -121,7 +121,6 @@
         <button type="button" class="btn btn-secondary" on:click={() => dispatch('openSystem')}>
           Definições do Sistema
         </button>
-        <a href="/me?classic=1" class="btn btn-secondary">Admin Clássico</a>
       {/if}
       <a href="/logout" class="btn btn-danger">Terminar Sessão</a>
     </div>

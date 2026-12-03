@@ -7,8 +7,34 @@
   import PluginsView from './PluginsView.svelte';
   import StatsView from './StatsView.svelte';
 
-  export let subTab = 'cwa_settings'; // 'cwa_settings' | 'fts' | 'duplicates' | 'plugins' | 'stats'
+  export let subTab = 'cwa_settings'; // 'cwa_settings' | 'fts' | 'duplicates' | 'plugins' | 'users' | 'stats'
   const dispatch = createEventDispatcher();
+
+  let users = [];
+  let loadingUsers = false;
+  let usersError = '';
+
+  async function loadUsers() {
+    loadingUsers = true;
+    usersError = '';
+    try {
+      const res = await fetch('/api/admin/users');
+      if (res.ok) {
+        const data = await res.json();
+        users = data.users || [];
+      } else {
+        usersError = 'Acesso reservado a administradores.';
+      }
+    } catch {
+      usersError = 'Erro ao carregar utilizadores.';
+    } finally {
+      loadingUsers = false;
+    }
+  }
+
+  $: if (subTab === 'users' && users.length === 0 && !loadingUsers && !usersError) {
+    loadUsers();
+  }
 </script>
 
 <div class="hub-container">
@@ -25,6 +51,9 @@
     <button type="button" class="hub-tab" class:active={subTab === 'plugins'} on:click={() => subTab = 'plugins'}>
       Plugins
     </button>
+    <button type="button" class="hub-tab" class:active={subTab === 'users'} on:click={() => subTab = 'users'}>
+      Utilizadores
+    </button>
     <button type="button" class="hub-tab" class:active={subTab === 'stats'} on:click={() => subTab = 'stats'}>
       Estatísticas
     </button>
@@ -39,6 +68,57 @@
       <DuplicatesView />
     {:else if subTab === 'plugins'}
       <PluginsView />
+    {:else if subTab === 'users'}
+      <div class="users-panel">
+        <div class="users-head">
+          <div>
+            <h2 class="editorial-title">Administração de Utilizadores</h2>
+            <p>Contas registadas e permissões de acesso.</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" on:click={loadUsers} disabled={loadingUsers}>
+            {loadingUsers ? 'A carregar...' : 'Atualizar'}
+          </button>
+        </div>
+
+        {#if usersError}
+          <p class="users-msg">{usersError}</p>
+        {:else if loadingUsers && users.length === 0}
+          <p class="users-msg">A carregar utilizadores...</p>
+        {:else if users.length === 0}
+          <p class="users-msg">Nenhum utilizador encontrado.</p>
+        {:else}
+          <div class="users-table-wrap">
+            <table class="users-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Utilizador</th>
+                  <th>Email</th>
+                  <th>Email Kindle</th>
+                  <th>Perfil</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each users as u}
+                  <tr>
+                    <td>#{u.id}</td>
+                    <td><strong>{u.name}</strong></td>
+                    <td>{u.email || '—'}</td>
+                    <td>{u.kindle_mail || '—'}</td>
+                    <td>
+                      {#if u.is_admin}
+                        <span class="badge badge-accent">Admin</span>
+                      {:else}
+                        <span class="badge badge-warning">Leitor</span>
+                      {/if}
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {/if}
+      </div>
     {:else}
       <StatsView />
     {/if}
@@ -82,6 +162,54 @@
     color: var(--accent);
     background: var(--accent-glow);
     border-color: var(--border-secondary);
+  }
+
+  .users-panel {
+    background: var(--bg-card);
+    border: 1px solid var(--border-primary);
+    border-radius: var(--radius-lg);
+    padding: 20px;
+  }
+
+  .users-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .users-head h2 {
+    font-size: 18px;
+    color: var(--text-primary);
+  }
+
+  .users-head p, .users-msg {
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+
+  .users-table-wrap {
+    overflow-x: auto;
+  }
+
+  .users-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  .users-table th, .users-table td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border-primary);
+  }
+
+  .users-table th {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
   }
 
   @media (max-width: 640px) {
