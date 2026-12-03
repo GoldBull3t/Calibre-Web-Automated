@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -58,6 +59,68 @@ func (h *Handler) APIAdminUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"users": users})
+}
+
+// APICreateAdminUser cria um novo utilizador via painel Sistema.
+func (h *Handler) APICreateAdminUser(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
+	var req struct {
+		Name     string `json:"name"`
+		Email    string `json:"email"`
+		Password string `json:"password"`
+		IsAdmin  bool   `json:"is_admin"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "JSON inválido")
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" || req.Password == "" {
+		writeJSONError(w, http.StatusBadRequest, "Nome e palavra-passe são obrigatórios")
+		return
+	}
+	hash, err := auth.HashPassword(req.Password)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "Erro ao encriptar palavra-passe")
+		return
+	}
+	role := auth.RoleDownload | auth.RoleViewer | auth.RoleUpload | auth.RoleEdit
+	if req.IsAdmin {
+		role |= auth.RoleAdmin
+	}
+	id, err := h.db.CreateUser(r.Context(), name, strings.TrimSpace(req.Email), hash, role)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "success": true})
+}
+
+// APIDeleteAdminUser remove um utilizador (impede remover o próprio ou ID 1).
+func (h *Handler) APIDeleteAdminUser(w http.ResponseWriter, r *http.Request) {
+	adminUser, ok := h.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "ID inválido")
+		return
+	}
+	if id == 1 || id == adminUser.ID {
+		writeJSONError(w, http.StatusBadRequest, "Não é possível remover o administrador principal ou a conta atual")
+		return
+	}
+	if err := h.db.DeleteUser(r.Context(), id); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
 }
 
 // Tasks entrega a página de monitorização de tarefas do Calibre-Web.

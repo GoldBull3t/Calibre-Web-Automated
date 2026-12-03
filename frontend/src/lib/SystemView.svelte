@@ -1,6 +1,7 @@
 <script>
   // @ts-nocheck
   import { createEventDispatcher } from 'svelte';
+  import { toast } from './toast.js';
   import CWASettingsView from './CWASettingsView.svelte';
   import FTSView from './FTSView.svelte';
   import DuplicatesView from './DuplicatesView.svelte';
@@ -13,6 +14,59 @@
   let users = [];
   let loadingUsers = false;
   let usersError = '';
+  let showNewUser = false;
+  let newUserName = '';
+  let newUserEmail = '';
+  let newUserPass = '';
+  let newUserAdmin = false;
+  let creatingUser = false;
+
+  async function createUser() {
+    if (!newUserName.trim() || !newUserPass) return;
+    creatingUser = true;
+    try {
+      const res = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: newUserName.trim(),
+          email: newUserEmail.trim(),
+          password: newUserPass,
+          is_admin: newUserAdmin,
+        }),
+      });
+      if (res.ok) {
+        toast.success(`Utilizador "${newUserName.trim()}" criado!`);
+        newUserName = '';
+        newUserEmail = '';
+        newUserPass = '';
+        newUserAdmin = false;
+        showNewUser = false;
+        await loadUsers();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        toast.error(d.error || 'Erro ao criar utilizador.');
+      }
+    } catch {
+      toast.error('Erro de rede ao criar utilizador.');
+    } finally {
+      creatingUser = false;
+    }
+  }
+
+  async function deleteUser(u) {
+    if (!confirm(`Remover o utilizador "${u.name}"?`)) return;
+    try {
+      const res = await fetch(`/api/admin/users/${u.id}`, { method: 'DELETE' });
+      if (res.ok) {
+        users = users.filter(x => x.id !== u.id);
+        toast.info('Utilizador removido.');
+      } else {
+        const d = await res.json().catch(() => ({}));
+        toast.error(d.error || 'Não foi possível remover.');
+      }
+    } catch {}
+  }
 
   async function loadUsers() {
     loadingUsers = true;
@@ -75,10 +129,30 @@
             <h2 class="editorial-title">Administração de Utilizadores</h2>
             <p>Contas registadas e permissões de acesso.</p>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" on:click={loadUsers} disabled={loadingUsers}>
-            {loadingUsers ? 'A carregar...' : 'Atualizar'}
-          </button>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn btn-primary btn-sm" on:click={() => showNewUser = !showNewUser}>
+              {showNewUser ? 'Cancelar' : '+ Novo Utilizador'}
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" on:click={loadUsers} disabled={loadingUsers}>
+              {loadingUsers ? 'A carregar...' : 'Atualizar'}
+            </button>
+          </div>
         </div>
+
+        {#if showNewUser}
+          <form class="new-user-form" on:submit|preventDefault={createUser}>
+            <input type="text" bind:value={newUserName} placeholder="Nome de utilizador" required />
+            <input type="email" bind:value={newUserEmail} placeholder="Email (opcional)" />
+            <input type="password" bind:value={newUserPass} placeholder="Palavra-passe" required />
+            <label class="admin-check">
+              <input type="checkbox" bind:checked={newUserAdmin} />
+              <span>Admin</span>
+            </label>
+            <button type="submit" class="btn btn-primary btn-sm" disabled={creatingUser}>
+              {creatingUser ? 'A criar...' : 'Criar'}
+            </button>
+          </form>
+        {/if}
 
         {#if usersError}
           <p class="users-msg">{usersError}</p>
@@ -96,6 +170,7 @@
                   <th>Email</th>
                   <th>Email Kindle</th>
                   <th>Perfil</th>
+                  <th>Ações</th>
                 </tr>
               </thead>
               <tbody>
@@ -110,6 +185,13 @@
                         <span class="badge badge-accent">Admin</span>
                       {:else}
                         <span class="badge badge-warning">Leitor</span>
+                      {/if}
+                    </td>
+                    <td>
+                      {#if u.id !== 1}
+                        <button type="button" class="btn btn-danger btn-sm" style="height:28px; padding:0 10px; font-size:12px;" on:click={() => deleteUser(u)}>
+                          Remover
+                        </button>
                       {/if}
                     </td>
                   </tr>
@@ -210,6 +292,42 @@
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--text-muted);
+  }
+
+  .new-user-form {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 12px;
+    margin-bottom: 16px;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-primary);
+    border-radius: var(--radius-md);
+  }
+
+  .new-user-form input[type="text"],
+  .new-user-form input[type="email"],
+  .new-user-form input[type="password"] {
+    height: 34px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-secondary);
+    border-radius: 6px;
+    padding: 0 10px;
+    color: var(--text-primary);
+    font-size: 13px;
+    flex: 1;
+    min-width: 150px;
+  }
+
+  .admin-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 0 6px;
   }
 
   @media (max-width: 640px) {

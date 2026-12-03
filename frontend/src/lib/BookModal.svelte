@@ -404,13 +404,23 @@
           </div>
 
           <!-- Hero Action: Ler Agora -->
-          <button class="btn btn-hero-read" on:click={onRead}>
+          <button class="btn btn-hero-read" on:click={() => onRead('')}>
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
               <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
             </svg>
             <span>Ler Agora</span>
           </button>
+
+          {#if book.formats && book.formats.filter(f => ['EPUB', 'KEPUB', 'PDF', 'CBZ', 'CBR'].includes((f.format || '').toUpperCase())).length > 1}
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+              {#each book.formats.filter(f => ['EPUB', 'KEPUB', 'PDF', 'CBZ', 'CBR'].includes((f.format || '').toUpperCase())) as rf}
+                <button type="button" class="btn btn-secondary btn-sm" style="flex:1; height:30px; font-size:11px;" on:click={() => onRead(rf.format.toLowerCase())}>
+                  Ler {rf.format.toUpperCase()}
+                </button>
+              {/each}
+            </div>
+          {/if}
 
           <!-- Auto-Enrich Action Button -->
           <button class="btn btn-enrich-hero" on:click={openEnrichStudio} title="Enriquecer com Capas HD e Metadados do OpenLibrary">

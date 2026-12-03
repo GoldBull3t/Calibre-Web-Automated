@@ -2319,6 +2319,25 @@ func (d *DB) UpdateUser(ctx context.Context, userID int64, email, kindleMail str
 	return err
 }
 
+// DeleteUser remove um utilizador e respetivas sessões do app.db.
+func (d *DB) DeleteUser(ctx context.Context, userID int64) error {
+	if d.appPool == nil {
+		return nil
+	}
+	_, _ = d.appPool.ExecContext(ctx, "DELETE FROM user_session WHERE user_id = ?", userID)
+	_, err := d.appPool.ExecContext(ctx, "DELETE FROM user WHERE id = ?", userID)
+	return err
+}
+
+// DeleteQuarantineItem remove um registo da tabela cwa_quarantine.
+func (d *DB) DeleteQuarantineItem(ctx context.Context, id int64) error {
+	if d.appPool == nil {
+		return nil
+	}
+	_, err := d.appPool.ExecContext(ctx, "DELETE FROM cwa_quarantine WHERE id = ?", id)
+	return err
+}
+
 // UpdateUserProfile atualiza as preferências e credenciais do utilizador.
 func (d *DB) UpdateUserProfile(ctx context.Context, userID int64, email, kindleMail, locale, defaultLang, passwordHash string) error {
 	if d.appPool == nil {

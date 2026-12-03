@@ -433,6 +433,8 @@ func main() {
 	mux.HandleFunc("POST /api/wishlist/check", h.APICheckWishlist)
 	mux.HandleFunc("GET /api/admin/plugins", h.PluginsList)
 	mux.HandleFunc("GET /api/admin/users", h.APIAdminUsers)
+	mux.HandleFunc("POST /api/admin/users", h.APICreateAdminUser)
+	mux.HandleFunc("DELETE /api/admin/users/{id}", h.APIDeleteAdminUser)
 	mux.HandleFunc("POST /api/admin/plugins/upload", h.PluginsUpload)
 	mux.HandleFunc("POST /api/admin/plugins/toggle/{filename}", h.PluginsToggle)
 	mux.HandleFunc("GET /api/authors", h.APIGetAuthors)
@@ -484,6 +486,7 @@ func main() {
 	mux.HandleFunc("GET /healthz", h.Healthz)
 	mux.HandleFunc("GET /ready", h.Ready)
 	mux.HandleFunc("GET /api/quarantine", h.APIQuarantine)
+	mux.HandleFunc("DELETE /api/quarantine/{id}", h.APIDeleteQuarantine)
 
 	// Endpoint de métricas de saúde
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {

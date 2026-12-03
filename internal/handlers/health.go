@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -52,5 +53,23 @@ func (h *Handler) APIQuarantine(w http.ResponseWriter, r *http.Request) {
 		items = make([]database.QuarantineItem, 0)
 	}
 	_ = json.NewEncoder(w).Encode(items)
+}
+
+// APIDeleteQuarantine remove um item da lista de quarentena.
+func (h *Handler) APIDeleteQuarantine(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
+	var id int64
+	if _, err := fmt.Sscanf(r.PathValue("id"), "%d", &id); err != nil || id <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "ID inválido")
+		return
+	}
+	if err := h.db.DeleteQuarantineItem(r.Context(), id); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
 }
 

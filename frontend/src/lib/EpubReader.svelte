@@ -4,6 +4,7 @@
   import ePub from 'epubjs';
   import { toast } from './toast.js';
   import { isBookCachedOffline, toggleBookOfflineCache } from './offlineBooks.js';
+  import { exportAnnotationsMarkdown } from './exportNotes.js';
 
   const HL_COLORS = {
     yellow: '#facc15',
@@ -613,6 +614,11 @@
           {#if annotations.length === 0}
             <p class="empty-hint">Seleciona qualquer texto no livro para sublinhar ou adicionar uma nota pessoal.</p>
           {:else}
+            <div style="padding: 0 12px 8px; display:flex; justify-content:flex-end;">
+              <button type="button" class="bm-export-btn" on:click={() => exportAnnotationsMarkdown(book?.title, format, annotations)}>
+                Exportar Notas (.md)
+              </button>
+            </div>
             <div class="bm-list">
               {#each annotations as ann}
                 <div class="bm-card" style="border-left: 4px solid {HL_COLORS[ann.color] || HL_COLORS.yellow};">
@@ -1063,6 +1069,17 @@
     opacity: 0.6;
     padding: 8px 12px;
     font-size: 16px;
+    cursor: pointer;
+  }
+
+  .bm-export-btn {
+    background: rgba(128, 128, 128, 0.14);
+    border: 1px solid var(--ui-border);
+    color: var(--ui-fg);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 11px;
+    font-weight: 600;
     cursor: pointer;
   }
 

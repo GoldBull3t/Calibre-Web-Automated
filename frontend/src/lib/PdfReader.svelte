@@ -5,6 +5,7 @@
   import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
   import { toast } from './toast.js';
   import { isBookCachedOffline, toggleBookOfflineCache } from './offlineBooks.js';
+  import { exportAnnotationsMarkdown } from './exportNotes.js';
 
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -543,6 +544,11 @@
           {#if annotations.length === 0}
             <p class="empty-hint">Seleciona texto em qualquer página do PDF para guardar uma nota.</p>
           {:else}
+            <div style="padding: 0 12px 8px; display:flex; justify-content:flex-end;">
+              <button type="button" class="pdf-export-btn" on:click={() => exportAnnotationsMarkdown(book?.title, 'pdf', annotations)}>
+                Exportar Notas (.md)
+              </button>
+            </div>
             <div class="search-results">
               {#each annotations as ann}
                 <div class="search-hit" style="display:flex; align-items:flex-start; gap:8px;">
@@ -1139,6 +1145,17 @@
     border-radius: 8px;
     padding: 0 10px;
     font-size: 14px;
+    cursor: pointer;
+  }
+
+  .pdf-export-btn {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #ede9e0;
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 11px;
+    font-weight: 600;
     cursor: pointer;
   }
 

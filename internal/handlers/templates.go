@@ -1504,46 +1504,248 @@ const shelfEditHTML = `<!DOCTYPE html>
 </html>`
 
 const loginHTML = `<!DOCTYPE html>
-<html lang="en">
+<html lang="pt">
 <head>
-    <title>Calibre-Web Automated | Sign In</title>
+    <title>Calibre-Web Automated — Entrar</title>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link href="/static/css/libs/bootstrap.min.css" rel="stylesheet" media="screen">
-    <link href="/static/css/style.css" rel="stylesheet" media="screen">
-    <link href="/static/css/caliBlur.css" rel="stylesheet" media="screen">
-    <link href="/static/css/cwa.css?v=2026.5" rel="stylesheet" media="screen">
+    <link rel="shortcut icon" href="/static/favicon.ico">
+    <script>
+      if (localStorage.getItem('cwa_theme') === 'light') {
+        document.documentElement.setAttribute('data-theme', 'light');
+      }
+    </script>
+    <style>
+      :root {
+        --bg: #11100f;
+        --card: #1c1a17;
+        --input-bg: #11100f;
+        --border: rgba(237, 233, 224, 0.12);
+        --text: #ede9e0;
+        --muted: #a8a29e;
+        --accent: #d97706;
+        --accent-hover: #f59e0b;
+      }
+      [data-theme="light"] {
+        --bg: #f6f3ec;
+        --card: #ffffff;
+        --input-bg: #f9f7f2;
+        --border: rgba(28, 25, 23, 0.14);
+        --text: #1c1917;
+        --muted: #57534e;
+        --accent: #b45309;
+        --accent-hover: #92400e;
+      }
+      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      .login-card {
+        width: 100%;
+        max-width: 400px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 36px 32px;
+        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+      }
+      .brand {
+        text-align: center;
+        margin-bottom: 26px;
+      }
+      .brand svg {
+        width: 38px;
+        height: 38px;
+        stroke: var(--accent);
+        fill: none;
+        stroke-width: 2;
+        margin-bottom: 10px;
+      }
+      .brand h1 {
+        font-family: Georgia, "Palatino Linotype", serif;
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+      .brand p {
+        font-size: 13px;
+        color: var(--muted);
+        margin-top: 4px;
+      }
+      .alert-err {
+        background: rgba(220, 38, 38, 0.14);
+        border: 1px solid rgba(220, 38, 38, 0.35);
+        color: #f87171;
+        padding: 10px 12px;
+        border-radius: 8px;
+        font-size: 13px;
+        margin-bottom: 18px;
+      }
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-bottom: 16px;
+      }
+      .field label {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+      .field input {
+        height: 42px;
+        background: var(--input-bg);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 0 13px;
+        color: var(--text);
+        font-size: 14px;
+        outline: none;
+      }
+      .field input:focus { border-color: var(--accent); }
+      .remember {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        color: var(--muted);
+        margin-bottom: 20px;
+        cursor: pointer;
+      }
+      .remember input { accent-color: var(--accent); }
+      .btn-primary {
+        width: 100%;
+        height: 42px;
+        background: var(--accent);
+        color: #ffffff;
+        border: none;
+        border-radius: 8px;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .btn-primary:hover { background: var(--accent-hover); }
+      .alt-actions {
+        margin-top: 16px;
+        padding-top: 16px;
+        border-top: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .btn-alt {
+        width: 100%;
+        height: 38px;
+        background: transparent;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+        text-decoration: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .btn-alt:hover { border-color: var(--accent); color: var(--accent); }
+    </style>
 </head>
-<body class="blur" style="display: flex; justify-content: center; align-items: center; min-height: 100vh; background: radial-gradient(circle at 50% 30%, rgba(30, 41, 59, 0.6) 0%, #0b0f19 80%) !important;">
-    <div class="cwa-login" style="width: 100%; max-width: 400px; padding: 20px;">
-        <div class="cwa-login-card" style="background: rgba(18, 25, 38, 0.85); padding: 40px 36px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 20px 45px rgba(0,0,0,0.5); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); color: #fff;">
-            <div class="cwa-login-brand text-center" style="margin-bottom: 28px;">
-                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-bottom: 12px;"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
-                <h2 style="margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.3px;">Calibre-Web Automated</h2>
-                <p style="color: #64748b; font-size: 13px; margin-top: 4px; margin-bottom: 0;">Sign in to your library</p>
+<body>
+    <main class="login-card">
+        <div class="brand">
+            <svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
+            <h1>Calibre-Web Automated</h1>
+            <p>{% if isRegister %}Criar conta de leitura{% else %}Entrar na tua biblioteca{% endif %}</p>
+        </div>
+
+        {% if error %}
+        <div class="alert-err">{{ error }}</div>
+        {% endif %}
+
+        <form method="POST" action="{% if isRegister %}/register{% else %}/login{% endif %}">
+            <div class="field">
+                <label for="username">Utilizador</label>
+                <input type="text" id="username" name="username" value="{{ username }}" placeholder="Nome de utilizador" required autofocus>
             </div>
 
-            <form method="POST" action="/login" class="cwa-login-form">
-                <div class="form-group" style="margin-bottom: 18px;">
-                    <label for="username" style="font-weight: 600; font-size: 13px; color: #cbd5e1; margin-bottom: 6px;">Username</label>
-                    <input type="text" id="username" name="username" class="form-control" placeholder="Username" required autofocus style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); color: #fff; height: 42px; border-radius: 8px; padding: 8px 14px; font-size: 13px;">
-                </div>
+            {% if isRegister %}
+            <div class="field">
+                <label for="email">Email</label>
+                <input type="email" id="email" name="email" placeholder="email@exemplo.com">
+            </div>
+            {% endif %}
 
-                <div class="form-group" style="margin-bottom: 22px;">
-                    <label for="password" style="font-weight: 600; font-size: 13px; color: #cbd5e1; margin-bottom: 6px;">Password</label>
-                    <input type="password" id="password" name="password" class="form-control" placeholder="Password" required style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); color: #fff; height: 42px; border-radius: 8px; padding: 8px 14px; font-size: 13px;">
-                </div>
+            <div class="field">
+                <label for="password">Palavra-passe</label>
+                <input type="password" id="password" name="password" placeholder="Palavra-passe" required>
+            </div>
 
-                <div class="form-group" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
-                    <label style="font-weight: normal; color: #94a3b8; font-size: 13px; margin: 0; cursor: pointer;">
-                        <input type="checkbox" name="remember_me" checked style="accent-color: #3b82f6; margin-right: 6px; vertical-align: middle;"> Remember Me
-                    </label>
-                </div>
+            {% if !isRegister %}
+            <label class="remember">
+                <input type="checkbox" name="remember_me" checked>
+                <span>Manter sessão iniciada</span>
+            </label>
+            {% endif %}
 
-                <button type="submit" class="btn btn-primary btn-block" style="height: 44px; border-radius: 8px; font-weight: 600; font-size: 14px;">Sign In</button>
-            </form>
+            <button type="submit" class="btn-primary">{% if isRegister %}Criar Conta{% else %}Entrar{% endif %}</button>
+        </form>
+
+        {% if !isRegister %}
+        <div class="alt-actions">
+            <button type="button" class="btn-alt" id="btn-passkey">Entrar com Passkey</button>
+            <a href="/auth/oidc/login" class="btn-alt">Entrar com SSO / OIDC</a>
         </div>
-    </div>
+        {% endif %}
+    </main>
+    <script>
+      var pkBtn = document.getElementById('btn-passkey');
+      if (pkBtn && window.PublicKeyCredential) {
+        pkBtn.addEventListener('click', async function() {
+          try {
+            var optRes = await fetch('/api/auth/passkey/login/options');
+            if (!optRes.ok) return;
+            var opts = await optRes.json();
+            var toBuf = function(b64) {
+              var s = atob(b64.replace(/-/g, '+').replace(/_/g, '/'));
+              var u = new Uint8Array(s.length);
+              for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+              return u.buffer;
+            };
+            var toB64 = function(buf) {
+              var bytes = new Uint8Array(buf), bin = '';
+              for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+              return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+            };
+            opts.challenge = toBuf(opts.challenge);
+            if (opts.allowCredentials) {
+              opts.allowCredentials = opts.allowCredentials.map(function(c) { c.id = toBuf(c.id); return c; });
+            }
+            var cred = await navigator.credentials.get({ publicKey: opts });
+            var verRes = await fetch('/api/auth/passkey/login/verify', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                credential_id: cred.id,
+                authenticator_data: toB64(cred.response.authenticatorData),
+                client_data_json: toB64(cred.response.clientDataJSON),
+                signature: toB64(cred.response.signature)
+              })
+            });
+            if (verRes.ok) window.location.href = '/';
+          } catch (e) {}
+        });
+      } else if (pkBtn) {
+        pkBtn.style.display = 'none';
+      }
+    </script>
 </body>
 </html>`
 

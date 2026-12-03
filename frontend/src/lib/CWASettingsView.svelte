@@ -166,6 +166,15 @@
     } catch {}
   }
 
+  async function removeQuarantine(id) {
+    try {
+      const res = await fetch(`/api/quarantine/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        quarantineItems = quarantineItems.filter(q => q.id !== id);
+      }
+    } catch {}
+  }
+
   async function triggerCleanMetadata() {
     cleaningMetadata = true;
     actionMessage = 'A limpar e normalizar títulos e autores da biblioteca...';
@@ -355,9 +364,12 @@
         </div>
         <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px;">
           {#each quarantineItems as q}
-            <div style="display:flex; justify-content:space-between; gap:12px; padding:10px 12px; border-radius:8px; background:var(--bg-primary); border:1px solid var(--border-primary); font-size:13px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 12px; border-radius:8px; background:var(--bg-primary); border:1px solid var(--border-primary); font-size:13px;">
               <span><strong>{q.filename || q.file_path || 'Ficheiro'}</strong></span>
-              <span style="color:var(--text-secondary);">{q.reason || q.status || 'Em quarentena'}</span>
+              <div style="display:flex; align-items:center; gap:10px;">
+                <span style="color:var(--text-secondary);">{q.reason || q.status || 'Em quarentena'}</span>
+                <button type="button" class="btn btn-danger btn-sm" style="height:26px; padding:0 8px; font-size:11px;" on:click={() => removeQuarantine(q.id)}>Descartar</button>
+              </div>
             </div>
           {/each}
         </div>
