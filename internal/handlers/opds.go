@@ -44,6 +44,41 @@ type AtomEntry struct {
 }
 
 // OPDSFeed gera o catálogo Atom/XML ou despacha para subfeeds.
+func (h *Handler) opdsShelvesIndex(w http.ResponseWriter, r *http.Request) {
+	var uid int64
+	if u := h.CurrentUser(r); u != nil {
+		uid = u.ID
+	}
+	shelves, _ := h.db.ListCustomShelves(r.Context(), uid)
+	now := time.Now().UTC().Format(time.RFC3339)
+	entries := make([]AtomEntry, 0, len(shelves))
+	for _, s := range shelves {
+		entries = append(entries, AtomEntry{
+			Title:   s.Name,
+			ID:      fmt.Sprintf("urn:calibre-web:shelf:%d", s.ID),
+			Updated: now,
+			Links: []AtomLink{
+				{Rel: "subsection", Href: fmt.Sprintf("/opds/shelf/%d", s.ID), Type: "application/atom+xml;profile=opds-catalog;kind=acquisition"},
+			},
+		})
+	}
+	feed := AtomFeed{
+		Xmlns:   "http://www.w3.org/2005/Atom",
+		ID:      "urn:calibre-web:shelves",
+		Title:   "Calibre-Web — Estantes",
+		Updated: now,
+		Author:  AtomAuthor{Name: "Calibre-Web", URI: "/opds"},
+		Links: []AtomLink{
+			{Rel: "self", Href: "/opds/shelves", Type: "application/atom+xml;profile=opds-catalog;kind=navigation"},
+			{Rel: "start", Href: "/opds", Type: "application/atom+xml;profile=opds-catalog;kind=navigation"},
+		},
+		Entries: entries,
+	}
+	w.Header().Set("Content-Type", "application/atom+xml;charset=utf-8")
+	_, _ = w.Write([]byte(xml.Header))
+	_ = xml.NewEncoder(w).Encode(feed)
+}
+
 func (h *Handler) OPDSFeed(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/opds")
 	path = strings.TrimPrefix(path, "/")
@@ -145,6 +180,27 @@ func (h *Handler) OPDSFeed(w http.ResponseWriter, r *http.Request) {
 		}
 		h.opdsBookFeed(w, r, "Unread Books", database.BookFilter{ReadStatus: 2, UserID: uid, PageSize: 50})
 		return
+	case "shelf", "shelves":
+		if len(parts) > 1 {
+			id, _ := strconv.ParseInt(parts[1], 10, 64)
+			var uid int64
+			if u := h.CurrentUser(r); u != nil {
+				uid = u.ID
+			}
+			var ids []int64
+			if pageRes, err := h.db.GetShelfBooks(r.Context(), id, uid, "new", 1, 50); err == nil && pageRes != nil {
+				for _, b := range pageRes.Items {
+					ids = append(ids, b.ID)
+				}
+			}
+			if len(ids) == 0 {
+				ids = []int64{-1}
+			}
+			h.opdsBookFeed(w, r, "Estante", database.BookFilter{BookIDs: ids, PageSize: 50})
+			return
+		}
+		h.opdsShelvesIndex(w, r)
+		return
 	case "cover", "cover_240_240", "cover_90_90", "thumb_240_240":
 		if len(parts) > 1 && parts[1] != "" {
 			r.SetPathValue("id", parts[1])
@@ -207,6 +263,15 @@ func (h *Handler) opdsRootCatalog(w http.ResponseWriter, r *http.Request) {
 				Summary: "Random books to discover",
 				Links: []AtomLink{
 					{Rel: "subsection", Href: "/opds/discover", Type: "application/atom+xml;profile=opds-catalog;kind=acquisition"},
+				},
+			},
+			{
+				Title:   "Shelves",
+				ID:      "urn:calibre-web:shelves",
+				Updated: time.Now().UTC().Format(time.RFC3339),
+				Summary: "Browse custom bookshelves",
+				Links: []AtomLink{
+					{Rel: "subsection", Href: "/opds/shelves", Type: "application/atom+xml;profile=opds-catalog;kind=navigation"},
 				},
 			},
 			{

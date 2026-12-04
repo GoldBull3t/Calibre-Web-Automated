@@ -9,6 +9,7 @@
   import AcquireView from './lib/AcquireView.svelte';
   import SystemView from './lib/SystemView.svelte';
   import ProfileView from './lib/ProfileView.svelte';
+  import CommandPalette from './lib/CommandPalette.svelte';
   import Toast from './lib/Toast.svelte';
   import { toast } from './lib/toast.js';
   
@@ -53,6 +54,7 @@
   let selectedBookId = null;
   let readerState = null;
   let showShortcutsModal = false;
+  let showCommandPalette = false;
   let mamStatus = null;
   let showUploadModal = false;
   let uploadFiles = null;
@@ -159,6 +161,11 @@
   }
 
   function handleGlobalShortcuts(e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !readerState) {
+      e.preventDefault();
+      showCommandPalette = !showCommandPalette;
+      return;
+    }
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) return;
     if (e.key === '?' && !readerState) {
       e.preventDefault();
@@ -525,6 +532,19 @@
         {/await}
       {/if}
     {/key}
+  {/if}
+
+  <!-- Global Command Palette (Ctrl+K) -->
+  {#if showCommandPalette}
+    <CommandPalette
+      isAdmin={Boolean(currentUser?.is_admin)}
+      on:close={() => { showCommandPalette = false; }}
+      on:navigate={(e) => handleNavigate(e)}
+      on:openBook={(e) => { selectedBookId = e.detail.id; }}
+      on:openUpload={() => { showUploadModal = true; }}
+      on:toggleTheme={toggleTheme}
+      on:openShortcuts={() => { showShortcutsModal = true; }}
+    />
   {/if}
 
   <!-- Global Keyboard Shortcuts Modal (?) -->

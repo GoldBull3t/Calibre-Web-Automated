@@ -171,6 +171,7 @@ func (openLibrary) Search(ctx context.Context, c *http.Client, _ map[string]stri
 			Author:   first(d.Authors),
 			Format:   "EPUB / PDF",
 			Language: strings.ToUpper(first(d.Languages)),
+			URL:      "https://archive.org/details/" + url.PathEscape(d.IA[0]),
 		}
 		if d.Year > 0 {
 			res.Year = fmt.Sprint(d.Year)
@@ -273,6 +274,7 @@ func (gutenberg) Search(ctx context.Context, c *http.Client, _ map[string]string
 			Format:   "EPUB",
 			Language: strings.ToUpper(first(b.Languages)),
 			Cover:    b.Formats["image/jpeg"],
+			URL:      fmt.Sprintf("https://www.gutenberg.org/ebooks/%d", b.ID),
 		}
 		if len(b.Authors) > 0 {
 			res.Author = b.Authors[0].Name
@@ -681,6 +683,7 @@ func (internetArchive) Search(ctx context.Context, c *http.Client, _ map[string]
 			Description: truncateDesc(extractFirst(d.Description), 300),
 			Format:      "EPUB/PDF",
 			Cover:       "https://archive.org/services/img/" + url.PathEscape(d.Identifier),
+			URL:         "https://archive.org/details/" + url.PathEscape(d.Identifier),
 		})
 	}
 	return out, nil

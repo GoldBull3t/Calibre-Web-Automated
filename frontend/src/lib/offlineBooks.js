@@ -1,5 +1,7 @@
 // Helper partilhado para guardar/remover livros na CacheStorage PWA para leitura offline.
-const OFFLINE_CACHE_NAME = 'cwa-offline-books-v1';
+import { offlineBookIds, refreshOfflineBookIds } from './pwa.js';
+
+const OFFLINE_CACHE_NAME = 'cwa-books-v1';
 
 export function getBookStreamUrl(bookId, format) {
   const fmt = (format || 'epub').toLowerCase();
@@ -29,6 +31,7 @@ export async function toggleBookOfflineCache(bookId, format) {
   if (existing) {
     await cache.delete(streamUrl);
     await cache.delete(metaUrl);
+    refreshOfflineBookIds();
     return false;
   }
 
@@ -43,6 +46,7 @@ export async function toggleBookOfflineCache(bookId, format) {
     if (metaRes.ok) await cache.put(metaUrl, metaRes);
   } catch {}
 
+  offlineBookIds.update(s => new Set(s).add(Number(bookId)));
   return true;
 }
 
@@ -83,4 +87,5 @@ export async function listOfflineBooks() {
 export async function clearAllOfflineBooks() {
   if (typeof caches === 'undefined') return;
   await caches.delete(OFFLINE_CACHE_NAME);
+  offlineBookIds.set(new Set());
 }

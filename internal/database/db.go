@@ -2263,12 +2263,16 @@ func (d *DB) GetMagicShelfBooks(ctx context.Context, shelfID int64, userID int64
 		UserID:   userID,
 	}
 
-	if strings.Contains(name, "Recently") || strings.Contains(rules, "newer_than") {
+	if strings.Contains(name, "Recently") || strings.Contains(rules, "newer_than") || strings.Contains(rules, `"recent"`) {
 		filter.Sort = "new"
-	} else if strings.Contains(name, "Highly") || strings.Contains(rules, "rating") {
+	} else if strings.Contains(name, "Highly") || strings.Contains(rules, "rating") || strings.Contains(rules, "min_rating") {
 		filter.MinRating = 8 // 4 ou 5 estrelas (ratings na tabela ratings valem 8 ou 10)
-	} else if strings.Contains(name, "Without Covers") || strings.Contains(rules, "has_cover") {
+	} else if strings.Contains(name, "Without Covers") || strings.Contains(rules, "has_cover") || strings.Contains(rules, "no_cover") {
 		filter.NoCover = true
+	} else if strings.Contains(rules, `"unread"`) {
+		filter.ReadStatus = 2
+	} else if strings.Contains(rules, `"read"`) {
+		filter.ReadStatus = 1
 	} else if strings.Contains(name, "Reading") || strings.Contains(rules, "reading") {
 		rows, err := d.appPool.QueryContext(ctx, `
 			SELECT DISTINCT CAST(document AS INTEGER) FROM kosync_progress
@@ -2296,6 +2300,40 @@ func (d *DB) GetMagicShelfBooks(ctx context.Context, shelfID int64, userID int64
 	}
 
 	return d.ListBooks(ctx, filter)
+}
+
+// CreateMagicShelf cria uma nova estante inteligente no app.db.
+func (d *DB) CreateMagicShelf(ctx context.Context, userID int64, name, rules string, isPublic bool) (int64, error) {
+	if d.appPool == nil {
+		return 0, errors.New("app.db não inicializado")
+	}
+	_ = d.EnsureMagicShelfTable(ctx)
+	pub := 0
+	if isPublic {
+		pub = 1
+	}
+	res, err := d.appPool.ExecContext(ctx,
+		"INSERT INTO magic_shelf (name, rules, user_id, is_public) VALUES (?, ?, ?, ?)",
+		strings.TrimSpace(name), strings.TrimSpace(rules), userID, pub,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// DeleteMagicShelf remove uma estante inteligente do utilizador (ou admin).
+func (d *DB) DeleteMagicShelf(ctx context.Context, userID, id int64, isAdmin bool) error {
+	if d.appPool == nil {
+		return nil
+	}
+	_ = d.EnsureMagicShelfTable(ctx)
+	if isAdmin {
+		_, err := d.appPool.ExecContext(ctx, "DELETE FROM magic_shelf WHERE id = ?", id)
+		return err
+	}
+	_, err := d.appPool.ExecContext(ctx, "DELETE FROM magic_shelf WHERE id = ? AND user_id = ?", id, userID)
+	return err
 }
 
 // CreateUser cria um novo utilizador no app.db.
@@ -2774,4 +2812,120 @@ func (d *DB) GetOrCreateKoboToken(ctx context.Context, userID int64) (string, er
 		return "", err
 	}
 	return token, nil
+}
+
+// CompletedBookItem representa um livro concluído no histórico de leitura.
+type CompletedBookItem struct {
+	BookID      int64  `json:"book_id"`
+	Title       string `json:"title"`
+	Author      string `json:"author"`
+	CompletedAt string `json:"completed_at"`
+}
+
+// ReadingStats agrega metas e histórico de leitura do utilizador.
+type ReadingStats struct {
+	AnnualGoal      int                 `json:"annual_goal"`
+	MonthlyGoal     int                 `json:"monthly_goal"`
+	BooksReadTotal  int                 `json:"books_read_total"`
+	BooksReadYear   int                 `json:"books_read_year"`
+	BooksReadMonth  int                 `json:"books_read_month"`
+	InProgressCount int                 `json:"in_progress_count"`
+	CompletedBooks  []CompletedBookItem `json:"completed_books"`
+}
+
+func (d *DB) EnsureReadingGoalsTable(ctx context.Context) error {
+	if d.appPool == nil {
+		return nil
+	}
+	_, err := d.appPool.ExecContext(ctx, `
+		CREATE TABLE IF NOT EXISTS user_reading_goals (
+			user_id INTEGER PRIMARY KEY,
+			annual_goal INTEGER NOT NULL DEFAULT 24,
+			monthly_goal INTEGER NOT NULL DEFAULT 2
+		)
+	`)
+	return err
+}
+
+func (d *DB) SaveUserReadingGoals(ctx context.Context, userID int64, annual, monthly int) error {
+	if d.appPool == nil {
+		return errors.New("app.db não inicializado")
+	}
+	if err := d.EnsureReadingGoalsTable(ctx); err != nil {
+		return err
+	}
+	if annual < 1 {
+		annual = 1
+	}
+	if monthly < 1 {
+		monthly = 1
+	}
+	_, err := d.appPool.ExecContext(ctx, `
+		INSERT INTO user_reading_goals (user_id, annual_goal, monthly_goal)
+		VALUES (?, ?, ?)
+		ON CONFLICT(user_id) DO UPDATE SET
+			annual_goal = excluded.annual_goal,
+			monthly_goal = excluded.monthly_goal
+	`, userID, annual, monthly)
+	return err
+}
+
+func (d *DB) GetUserReadingStats(ctx context.Context, userID int64) (ReadingStats, error) {
+	stats := ReadingStats{
+		AnnualGoal:     24,
+		MonthlyGoal:    2,
+		CompletedBooks: []CompletedBookItem{},
+	}
+	if d.appPool == nil {
+		return stats, nil
+	}
+	_ = d.EnsureReadingGoalsTable(ctx)
+	_ = d.appPool.QueryRowContext(ctx, `
+		SELECT annual_goal, monthly_goal FROM user_reading_goals WHERE user_id = ?
+	`, userID).Scan(&stats.AnnualGoal, &stats.MonthlyGoal)
+
+	now := time.Now().UTC()
+	yearPrefix := now.Format("2006")
+	monthPrefix := now.Format("2006-01")
+
+	rows, err := d.appPool.QueryContext(ctx, `
+		SELECT book_id, COALESCE(CAST(last_modified AS TEXT), '')
+		FROM book_read_link
+		WHERE user_id = ? AND read_status > 0
+		ORDER BY last_modified DESC, id DESC
+	`, userID)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var bid int64
+			var ts string
+			if err := rows.Scan(&bid, &ts); err != nil {
+				continue
+			}
+			stats.BooksReadTotal++
+			if strings.HasPrefix(ts, yearPrefix) || ts == "" {
+				stats.BooksReadYear++
+			}
+			if strings.HasPrefix(ts, monthPrefix) {
+				stats.BooksReadMonth++
+			}
+			if len(stats.CompletedBooks) < 12 {
+				item := CompletedBookItem{BookID: bid, Title: fmt.Sprintf("Livro #%d", bid), CompletedAt: ts}
+				if b, bErr := d.GetBookByID(ctx, bid); bErr == nil && b != nil {
+					item.Title = b.Title
+					if len(b.Authors) > 0 {
+						item.Author = strings.Join(b.Authors, ", ")
+					}
+				}
+				stats.CompletedBooks = append(stats.CompletedBooks, item)
+			}
+		}
+	}
+
+	_ = d.appPool.QueryRowContext(ctx, `
+		SELECT COUNT(DISTINCT document) FROM kosync_progress
+		WHERE user_id = ? AND percentage > 0 AND percentage < 99
+	`, userID).Scan(&stats.InProgressCount)
+
+	return stats, nil
 }

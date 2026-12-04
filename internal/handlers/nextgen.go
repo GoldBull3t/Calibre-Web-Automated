@@ -545,6 +545,45 @@ func (h *Handler) APIStatsOverview(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// APIReadingStats devolve as estatísticas e metas de leitura do utilizador atual.
+func (h *Handler) APIReadingStats(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	u := h.AuthenticatedUser(r)
+	if u == nil {
+		writeJSONError(w, http.StatusUnauthorized, "Autenticação necessária")
+		return
+	}
+	stats, err := h.db.GetUserReadingStats(r.Context(), u.ID)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	_ = json.NewEncoder(w).Encode(stats)
+}
+
+// APISaveReadingGoals guarda as metas anual e mensal de leitura do utilizador atual.
+func (h *Handler) APISaveReadingGoals(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	u := h.AuthenticatedUser(r)
+	if u == nil {
+		writeJSONError(w, http.StatusUnauthorized, "Autenticação necessária")
+		return
+	}
+	var req struct {
+		AnnualGoal  int `json:"annual_goal"`
+		MonthlyGoal int `json:"monthly_goal"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "JSON inválido")
+		return
+	}
+	if err := h.db.SaveUserReadingGoals(r.Context(), u.ID, req.AnnualGoal, req.MonthlyGoal); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"status": "success"})
+}
+
 // APIGetAuthors devolve a lista de todos os autores da biblioteca.
 func (h *Handler) APIGetAuthors(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
@@ -667,6 +706,56 @@ func (h *Handler) APIDeleteShelf(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.db.DeleteShelf(r.Context(), id); err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"status": "success"})
+}
+
+// APICreateMagicShelf cria uma estante inteligente personalizada.
+func (h *Handler) APICreateMagicShelf(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	u := h.AuthenticatedUser(r)
+	if u == nil {
+		writeJSONError(w, http.StatusUnauthorized, "Autenticação necessária")
+		return
+	}
+	var req struct {
+		Name     string `json:"name"`
+		Rule     string `json:"rule"`
+		IsPublic bool   `json:"is_public"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "JSON inválido")
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		name = "Estante Inteligente"
+	}
+	rulePayload, _ := json.Marshal(map[string]string{"rule": req.Rule})
+	id, err := h.db.CreateMagicShelf(r.Context(), u.ID, name, string(rulePayload), req.IsPublic)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"status": "success", "id": id, "name": name})
+}
+
+// APIDeleteMagicShelf remove uma estante inteligente personalizada.
+func (h *Handler) APIDeleteMagicShelf(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	u := h.AuthenticatedUser(r)
+	if u == nil {
+		writeJSONError(w, http.StatusUnauthorized, "Autenticação necessária")
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeJSONError(w, http.StatusBadRequest, "ID inválido")
+		return
+	}
+	if err := h.db.DeleteMagicShelf(r.Context(), u.ID, id, u.IsAdmin); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

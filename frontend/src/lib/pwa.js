@@ -147,7 +147,7 @@ export function refreshOfflineBookIds() {
         const ids = new Set();
         requests.forEach(req => {
           const url = new URL(req.url);
-          const match = url.pathname.match(/\/show\/(\d+)\/epub/);
+          const match = url.pathname.match(/\/(?:show|read)\/(\d+)/);
           if (match && match[1]) {
             ids.add(parseInt(match[1], 10));
           }

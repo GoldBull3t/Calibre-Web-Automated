@@ -224,27 +224,70 @@
 
   $: isDirectMd5 = /^[0-9a-fA-F]{32}$/.test(query.trim()) || /annas-archive[^\/]*\/md5\/([0-9a-fA-F]{32})/i.test(query.trim());
 
+  let searchEventSource = null;
+
   async function executeSearch() {
     const q = query.trim();
     if (q.length < 2) {
-      showAlert('Please enter at least 2 characters to search.', 'warning');
+      showAlert('Escreve pelo menos 2 caracteres para pesquisar.', 'warning');
       return;
+    }
+
+    if (searchEventSource) {
+      searchEventSource.close();
+      searchEventSource = null;
     }
 
     searching = true;
     searched = true;
+    results = [];
     errors = {};
 
+    const params = new URLSearchParams({ q });
+    if (selectedSource) {
+      params.set('source', selectedSource);
+    }
+
+    if (typeof EventSource !== 'undefined') {
+      try {
+        const es = new EventSource('/api/sources/search/stream?' + params.toString());
+        searchEventSource = es;
+
+        es.addEventListener('results', (ev) => {
+          try {
+            const payload = JSON.parse(ev.data);
+            if (Array.isArray(payload.results) && payload.results.length > 0) {
+              const seen = new Set(results.map(x => `${x.source}:${x.id}`));
+              const fresh = payload.results.filter(x => !seen.has(`${x.source}:${x.id}`));
+              results = [...results, ...fresh];
+            }
+            if (payload.error && payload.provider) {
+              errors = { ...errors, [payload.provider]: payload.error };
+            }
+          } catch {}
+        });
+
+        es.addEventListener('done', () => {
+          searching = false;
+          es.close();
+          if (searchEventSource === es) searchEventSource = null;
+        });
+
+        es.onerror = () => {
+          es.close();
+          if (searchEventSource === es) searchEventSource = null;
+          searching = false;
+        };
+        return;
+      } catch {}
+    }
+
     try {
-      const params = new URLSearchParams({ q });
-      if (selectedSource) {
-        params.set('source', selectedSource);
-      }
       const res = await fetch('/api/sources/search?' + params.toString());
       const data = await res.json();
 
       if (!res.ok) {
-        showAlert(data.error || 'Search request failed.', 'danger');
+        showAlert(data.error || 'Falha na pesquisa.', 'danger');
         results = [];
         return;
       }
@@ -252,7 +295,7 @@
       results = data.results || [];
       errors = data.errors || {};
     } catch (e) {
-      showAlert('Network error while querying book sources.', 'danger');
+      showAlert('Erro de rede ao consultar fontes de livros.', 'danger');
     } finally {
       searching = false;
     }
@@ -388,7 +431,7 @@
         Fontes de Livros &amp; Aquisição
       </h1>
       <p class="cwa-page-subtitle">
-        Pesquisa federada e download automático via Z-Library, Anna's Archive e Project Gutenberg.
+        Pesquisa federada em tempo real e download automático via Open Library, Internet Archive e Project Gutenberg.
       </p>
     </div>
     <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
@@ -412,16 +455,16 @@
   <!-- CWA Metrics Grid (Matching /me pattern) -->
   <div class="cwa-metrics-grid">
     <div class="cwa-metric-box">
-      <div class="cwa-metric-label">Active Sources</div>
+      <div class="cwa-metric-label">Fontes Ativas</div>
       <div class="cwa-metric-value cyan">{activeCount} / {sources.length}</div>
     </div>
     <div class="cwa-metric-box">
-      <div class="cwa-metric-label">Supported Formats</div>
+      <div class="cwa-metric-label">Formatos Suportados</div>
       <div class="cwa-metric-value green">EPUB • PDF • MOBI</div>
     </div>
     <div class="cwa-metric-box">
-      <div class="cwa-metric-label">Pipeline Target</div>
-      <div class="cwa-metric-value amber">Auto-Ingest Watcher</div>
+      <div class="cwa-metric-label">Destino do Pipeline</div>
+      <div class="cwa-metric-value amber">Monitor de Ingestão</div>
     </div>
   </div>
 
@@ -437,7 +480,7 @@
           <circle cx="11" cy="11" r="8"></circle>
           <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
         </svg>
-        <span>Search &amp; Download</span>
+        <span>Pesquisar &amp; Descarregar</span>
         {#if results.length > 0}
           <span class="cwa-badge cwa-badge-info" style="margin-left: 6px;">{results.length}</span>
         {/if}
@@ -451,7 +494,7 @@
           <circle cx="12" cy="12" r="3"></circle>
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
         </svg>
-        <span>Provider Settings &amp; API Keys</span>
+        <span>Definições das Fontes</span>
       </button>
     </div>
 
@@ -528,7 +571,7 @@
 
         <!-- Table Results matching CWA Table style -->
         <div style="margin-top: 24px;">
-          {#if searching}
+          {#if searching && filteredResults.length === 0}
             <div style="text-align: center; padding: 40px; color: #94a3b8;">
               <p>A consultar fontes externas (até 10s)...</p>
             </div>
@@ -536,6 +579,9 @@
             <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
               <h2 class="cwa-panel-title" style="margin: 0; font-size: 16px;">
                 Resultados da Pesquisa ({filteredResults.length})
+                {#if searching}
+                  <span style="font-size: 12px; font-weight: 400; color: #94a3b8; margin-left: 8px;">• A carregar restantes fontes...</span>
+                {/if}
               </h2>
               <div style="display: flex; gap: 6px;">
                 {#each [['all', 'Todos'], ['epub', 'EPUB'], ['pdf', 'PDF']] as [fmt, label]}
@@ -604,6 +650,11 @@
                     {/if}
 
                     <div class="src-result-actions">
+                      {#if r.url}
+                        <a href={r.url} target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" title="Abrir página na fonte original">
+                          Ver Fonte ↗
+                        </a>
+                      {/if}
                       <button
                         type="button"
                         class="btn btn-secondary btn-sm"

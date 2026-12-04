@@ -391,6 +391,9 @@ func main() {
 	mux.HandleFunc("GET /opds/language/{id}", h.OPDSFeed)
 	mux.HandleFunc("GET /opds/readbooks", h.OPDSFeed)
 	mux.HandleFunc("GET /opds/unreadbooks", h.OPDSFeed)
+	mux.HandleFunc("GET /opds/shelves", h.OPDSFeed)
+	mux.HandleFunc("GET /opds/shelf", h.OPDSFeed)
+	mux.HandleFunc("GET /opds/shelf/{id}", h.OPDSFeed)
 	mux.HandleFunc("GET /opds/search", h.OPDSFeed)
 	mux.HandleFunc("GET /opds/search/{query}", h.OPDSFeed)
 	mux.HandleFunc("GET /opds/osd", h.OPDSFeed)
@@ -412,8 +415,11 @@ func main() {
 	mux.HandleFunc("GET /api/books/{id}", h.APIGetBook)
 	mux.HandleFunc("GET /api/books/{id}/annotations", h.APIListAnnotations)
 	mux.HandleFunc("POST /api/books/{id}/annotations", h.APIAddAnnotation)
+	mux.HandleFunc("PATCH /api/books/{id}/annotations/{annId}", h.APIUpdateAnnotation)
 	mux.HandleFunc("DELETE /api/books/{id}/annotations/{annId}", h.APIDeleteAnnotation)
 	mux.HandleFunc("GET /api/stats/overview", h.APIStatsOverview)
+	mux.HandleFunc("GET /api/stats/reading", h.APIReadingStats)
+	mux.HandleFunc("PUT /api/me/reading-goals", h.APISaveReadingGoals)
 	mux.HandleFunc("GET /api/search/fts", h.SearchFTS)
 	mux.HandleFunc("POST /api/search/fts/reindex", h.ReindexFTS)
 	mux.HandleFunc("GET /api/mam/status", h.MAMStatus)
@@ -424,6 +430,7 @@ func main() {
 	mux.HandleFunc("POST /api/sources/{id}/config", h.SourcesConfig)
 	mux.HandleFunc("POST /api/sources/{id}/test", h.SourcesTest)
 	mux.HandleFunc("GET /api/sources/search", h.SourcesSearch)
+	mux.HandleFunc("GET /api/sources/search/stream", h.SourcesSearchStream)
 	mux.HandleFunc("POST /api/sources/download", h.SourcesDownload)
 	mux.HandleFunc("GET /api/sources/queue", h.SourcesQueue)
 	mux.HandleFunc("POST /api/sources/zlibrary/login", h.SourcesZLibLogin)
@@ -451,6 +458,8 @@ func main() {
 	mux.HandleFunc("GET /api/shelves", h.APIGetShelves)
 	mux.HandleFunc("POST /api/shelves", h.APICreateShelf)
 	mux.HandleFunc("DELETE /api/shelves/{id}", h.APIDeleteShelf)
+	mux.HandleFunc("POST /api/shelves/magic", h.APICreateMagicShelf)
+	mux.HandleFunc("DELETE /api/shelves/magic/{id}", h.APIDeleteMagicShelf)
 	mux.HandleFunc("POST /api/books/batch", h.APIBatchBooks)
 	mux.HandleFunc("POST /api/books/{id}/edit", h.APIEditBook)
 	mux.HandleFunc("GET /api/duplicates", h.APIGetDuplicates)
@@ -517,20 +526,6 @@ func main() {
 		WriteTimeout: 60 * time.Second,
 		IdleTimeout:  120 * time.Second,
 	}
-
-	// Agendador em background para verificar a Wishlist a cada 30 minutos
-	go func() {
-		ticker := time.NewTicker(30 * time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-rootCtx.Done():
-				return
-			case <-ticker.C:
-				h.ProcessWishlistOnce(rootCtx)
-			}
-		}
-	}()
 
 	go func() {
 		log.Printf("[SERVER] Calibre-Web operacional em http://localhost:%s", *port)

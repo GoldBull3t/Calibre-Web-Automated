@@ -4,7 +4,7 @@
   import ePub from 'epubjs';
   import { toast } from './toast.js';
   import { isBookCachedOffline, toggleBookOfflineCache } from './offlineBooks.js';
-  import { exportAnnotationsMarkdown } from './exportNotes.js';
+  import { exportAnnotationsMarkdown, exportAnnotationsJSON } from './exportNotes.js';
 
   const HL_COLORS = {
     yellow: '#facc15',
@@ -19,16 +19,18 @@
   export let onClose = () => { window.location.href = '/'; };
 
   const THEMES = {
-    light: { name: 'Claro', bg: '#ffffff', fg: '#1c1917', uiBg: 'rgba(255,255,255,0.96)', uiBorder: '#e7e5e4', accent: '#b45309' },
-    sepia: { name: 'Sépia', bg: '#f4ecd8', fg: '#433422', uiBg: 'rgba(244,236,216,0.96)', uiBorder: '#dfd3b8', accent: '#9a5b13' },
-    slate: { name: 'Ardósia', bg: '#1e1d1b', fg: '#ede9e0', uiBg: 'rgba(30,29,27,0.96)', uiBorder: 'rgba(237,233,224,0.1)', accent: '#d97706' },
-    dark:  { name: 'Noturno', bg: '#11100f', fg: '#ede9e0', uiBg: 'rgba(25,24,22,0.96)', uiBorder: 'rgba(237,233,224,0.09)', accent: '#d97706' },
+    light:  { name: 'Claro',   bg: '#ffffff', fg: '#1c1917', uiBg: 'rgba(255,255,255,0.96)', uiBorder: '#e7e5e4', accent: '#b45309' },
+    sepia:  { name: 'Sépia',   bg: '#f4ecd8', fg: '#433422', uiBg: 'rgba(244,236,216,0.96)', uiBorder: '#dfd3b8', accent: '#9a5b13' },
+    slate:  { name: 'Ardósia', bg: '#1e1d1b', fg: '#ede9e0', uiBg: 'rgba(30,29,27,0.96)',   uiBorder: 'rgba(237,233,224,0.1)', accent: '#d97706' },
+    dark:   { name: 'Noturno', bg: '#11100f', fg: '#ede9e0', uiBg: 'rgba(25,24,22,0.96)',   uiBorder: 'rgba(237,233,224,0.09)', accent: '#d97706' },
+    amoled: { name: 'AMOLED',  bg: '#000000', fg: '#e5e7eb', uiBg: 'rgba(8,8,8,0.96)',      uiBorder: 'rgba(255,255,255,0.12)', accent: '#f59e0b' },
   };
 
   const FONTS = [
     { id: 'serif', label: 'Serif (Georgia)', css: 'Georgia, "Times New Roman", serif' },
     { id: 'sans',  label: 'Sans (Sistema)',  css: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' },
     { id: 'human', label: 'Legível (Verdana)', css: 'Verdana, Geneva, sans-serif' },
+    { id: 'dyslexic', label: 'OpenDyslexic / Alta Legibilidade', css: '"OpenDyslexic", "Comic Sans MS", Verdana, sans-serif' },
     { id: 'mono',  label: 'Monoespaço',     css: '"SFMono-Regular", Consolas, monospace' },
   ];
 
@@ -209,6 +211,26 @@
       pendingSelection = null;
       pendingNote = '';
     }
+  }
+
+  let noteSearch = '';
+  let editingAnnId = null;
+  let editingNoteText = '';
+
+  async function updateAnnotation(ann) {
+    try {
+      const res = await fetch(`/api/books/${bookId}/annotations/${ann.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ note: editingNoteText, color: ann.color }),
+      });
+      if (res.ok) {
+        annotations = annotations.map(a => a.id === ann.id ? { ...a, note: editingNoteText } : a);
+        editingAnnId = null;
+        editingNoteText = '';
+        toast.success('Nota atualizada.');
+      }
+    } catch {}
   }
 
   async function deleteAnnotation(ann) {
@@ -394,6 +416,15 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: body.toString(),
+        });
+        await fetch(`/api/reader/progress/${bookId}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            progress: cfi,
+            percentage: Number(progressPct) || 0,
+            device: 'Web Reader',
+          }),
         });
       } catch {}
     }, 800);
@@ -583,6 +614,17 @@
         }
       } catch {}
       if (!initialCfi) {
+        try {
+          const pRes = await fetch(`/api/reader/progress/${bookId}`);
+          if (pRes.ok) {
+            const pData = await pRes.json();
+            if (pData.progress && pData.progress.startsWith('epubcfi(')) {
+              initialCfi = pData.progress;
+            }
+          }
+        } catch {}
+      }
+      if (!initialCfi) {
         initialCfi = localStorage.getItem(`cwa_epub_cfi_${bookId}`) || '';
       }
 
@@ -722,21 +764,48 @@
           {#if annotations.length === 0}
             <p class="empty-hint">Seleciona qualquer texto no livro para sublinhar ou adicionar uma nota pessoal.</p>
           {:else}
-            <div style="padding: 0 12px 8px; display:flex; justify-content:flex-end;">
-              <button type="button" class="bm-export-btn" on:click={() => exportAnnotationsMarkdown(book?.title, format, annotations)}>
-                Exportar Notas (.md)
-              </button>
+            <div style="padding: 0 12px 8px; display:flex; flex-direction:column; gap:8px;">
+              <input
+                type="search"
+                bind:value={noteSearch}
+                placeholder="Filtrar notas..."
+                style="width:100%; padding:6px 10px; border-radius:6px; border:1px solid var(--ui-border); background:transparent; color:inherit; font-size:12px;"
+              />
+              <div style="display:flex; justify-content:flex-end; gap:6px;">
+                <button type="button" class="bm-export-btn" on:click={() => exportAnnotationsMarkdown(book?.title, format, annotations)}>
+                  Exportar .md
+                </button>
+                <button type="button" class="bm-export-btn" on:click={() => exportAnnotationsJSON(book?.title, format, annotations)}>
+                  Exportar .json
+                </button>
+              </div>
             </div>
             <div class="bm-list">
-              {#each annotations as ann}
+              {#each annotations.filter(a => !noteSearch.trim() || (a.text + ' ' + (a.note || '')).toLowerCase().includes(noteSearch.toLowerCase())) as ann}
                 <div class="bm-card" style="border-left: 4px solid {HL_COLORS[ann.color] || HL_COLORS.yellow};">
-                  <button type="button" class="bm-go" on:click={() => goToCfi(ann.location)}>
-                    <div class="bm-label" style="font-weight:500; font-style:italic;">"{ann.text}"</div>
-                    {#if ann.note}
-                      <div class="bm-meta" style="opacity:0.95; color:var(--ui-accent); margin-top:4px;">{ann.note}</div>
+                  <div style="flex:1; min-width:0;">
+                    <button type="button" class="bm-go" on:click={() => goToCfi(ann.location)}>
+                      <div class="bm-label" style="font-weight:500; font-style:italic;">"{ann.text}"</div>
+                      {#if ann.note && editingAnnId !== ann.id}
+                        <div class="bm-meta" style="opacity:0.95; color:var(--ui-accent); margin-top:4px;">{ann.note}</div>
+                      {/if}
+                    </button>
+                    {#if editingAnnId === ann.id}
+                      <div style="margin-top:6px; display:flex; gap:4px;">
+                        <input
+                          type="text"
+                          bind:value={editingNoteText}
+                          placeholder="Editar nota..."
+                          style="flex:1; padding:4px 8px; border-radius:4px; border:1px solid var(--ui-border); background:transparent; color:inherit; font-size:12px;"
+                        />
+                        <button type="button" class="bm-export-btn" on:click={() => updateAnnotation(ann)}>Guardar</button>
+                      </div>
                     {/if}
-                  </button>
-                  <button type="button" class="bm-del" on:click={() => deleteAnnotation(ann)} title="Remover">×</button>
+                  </div>
+                  <div style="display:flex; flex-direction:column; gap:2px;">
+                    <button type="button" class="bm-del" on:click={() => { editingAnnId = ann.id; editingNoteText = ann.note || ''; }} title="Editar nota">✎</button>
+                    <button type="button" class="bm-del" on:click={() => deleteAnnotation(ann)} title="Remover">×</button>
+                  </div>
                 </div>
               {/each}
             </div>

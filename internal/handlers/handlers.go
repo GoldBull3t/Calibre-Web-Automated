@@ -307,6 +307,14 @@ func (h *Handler) AuthMiddleware(next http.Handler) http.Handler {
 			}
 		}
 
+		if currentUser == nil && strings.HasPrefix(r.URL.Path, "/opds") {
+			if username, password, ok := r.BasicAuth(); ok && username != "" {
+				if u, err := h.db.GetUserByName(r.Context(), username); err == nil && u != nil && auth.CheckPassword(u.PasswordHash, password) {
+					currentUser = u
+				}
+			}
+		}
+
 		if currentUser == nil {
 			if guest, err := h.db.GetUserByName(r.Context(), "Guest"); err == nil && guest != nil {
 				currentUser = guest

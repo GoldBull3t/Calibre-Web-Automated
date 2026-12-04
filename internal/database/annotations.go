@@ -122,3 +122,25 @@ func (d *DB) DeleteBookAnnotation(ctx context.Context, userID, bookID, annID int
 	`, annID, userID, bookID)
 	return err
 }
+
+// UpdateBookAnnotation atualiza o texto da nota e/ou cor de uma anotação do utilizador.
+func (d *DB) UpdateBookAnnotation(ctx context.Context, userID, bookID, annID int64, note, color string) error {
+	if err := d.EnsureAnnotationsTable(ctx); err != nil {
+		return err
+	}
+	c := strings.ToLower(strings.TrimSpace(color))
+	switch c {
+	case "yellow", "green", "blue", "pink":
+	case "":
+		_, err := d.appPool.ExecContext(ctx, `
+			UPDATE book_annotations SET note = ? WHERE id = ? AND user_id = ? AND book_id = ?
+		`, strings.TrimSpace(note), annID, userID, bookID)
+		return err
+	default:
+		c = "yellow"
+	}
+	_, err := d.appPool.ExecContext(ctx, `
+		UPDATE book_annotations SET note = ?, color = ? WHERE id = ? AND user_id = ? AND book_id = ?
+	`, strings.TrimSpace(note), c, annID, userID, bookID)
+	return err
+}

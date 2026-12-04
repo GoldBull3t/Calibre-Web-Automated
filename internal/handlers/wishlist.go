@@ -3,11 +3,13 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/crocodilestick/calibre-web-go/internal/auth"
+	"github.com/crocodilestick/calibre-web-go/internal/events"
 )
 
 // APIListWishlist devolve a lista de desejos do utilizador (ou todas se admin).
@@ -112,6 +114,11 @@ func (h *Handler) ProcessWishlistOnce(ctx context.Context) int {
 			h.dlQueue.Enqueue(chosen.Source, chosen.ID, chosen.Title, chosen.Format)
 		}
 		_ = h.db.MarkWishlistGrabbed(ctx, it.ID)
+		events.GetBroker().Broadcast("wishlist.grabbed", fmt.Sprintf("'%s' encontrado e em download", it.Title), map[string]any{
+			"id":     it.ID,
+			"title":  it.Title,
+			"source": chosen.Source,
+		})
 		grabbed++
 	}
 	return grabbed

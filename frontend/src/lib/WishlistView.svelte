@@ -1,6 +1,6 @@
 <script>
   // @ts-nocheck
-  import { onMount } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
 
   let items = [];
   let loading = true;
@@ -10,8 +10,21 @@
   let adding = false;
   let checking = false;
   let msg = '';
+  let sse = null;
 
-  onMount(loadWishlist);
+  onMount(() => {
+    loadWishlist();
+    if (typeof EventSource !== 'undefined') {
+      sse = new EventSource('/api/events');
+      sse.addEventListener('wishlist.grabbed', () => {
+        loadWishlist();
+      });
+    }
+  });
+
+  onDestroy(() => {
+    if (sse) sse.close();
+  });
 
   async function loadWishlist() {
     loading = true;

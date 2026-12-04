@@ -39,3 +39,25 @@ export function exportAnnotationsMarkdown(bookTitle, format, annotations) {
   a.remove();
   URL.revokeObjectURL(url);
 }
+
+// Exporta sublinhados e notas de um livro em formato JSON.
+export function exportAnnotationsJSON(bookTitle, format, annotations) {
+  const title = (bookTitle || 'Livro').trim();
+  const payload = {
+    book_title: title,
+    format: (format || 'EPUB').toUpperCase(),
+    exported_at: new Date().toISOString(),
+    total: annotations.length,
+    annotations,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const slug = title.toLowerCase().replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'notas';
+  a.href = url;
+  a.download = `${slug}-notas.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}

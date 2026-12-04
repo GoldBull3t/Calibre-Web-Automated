@@ -216,11 +216,15 @@ self.addEventListener('message', async event => {
     const { bookId } = data;
     const bookCache = await caches.open(CACHE_BOOKS);
     const coverCache = await caches.open(CACHE_COVERS);
-
+    const keys = await bookCache.keys();
+    const prefix = `/show/${bookId}/`;
     await Promise.all([
       bookCache.delete(`/read/${bookId}`),
-      bookCache.delete(`/show/${bookId}/epub/book.epub`),
-      coverCache.delete(`/cover/${bookId}`)
+      bookCache.delete(`/api/books/${bookId}`),
+      coverCache.delete(`/cover/${bookId}`),
+      ...keys
+        .filter(k => new URL(k.url).pathname.startsWith(prefix))
+        .map(k => bookCache.delete(k))
     ]);
 
     reply({

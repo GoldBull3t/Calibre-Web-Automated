@@ -50,7 +50,42 @@
   onMount(() => {
     loadBook();
     loadShelvesForModal();
+    loadUserDefaults();
   });
+
+  async function loadUserDefaults() {
+    try {
+      const res = await fetch('/api/me');
+      if (res.ok) {
+        const u = await res.json();
+        if (!sendEmail && (u.kindle_mail || u.email)) {
+          sendEmail = u.kindle_mail || u.email;
+        }
+      }
+    } catch {}
+  }
+
+  let quickEnriching = false;
+  async function quickEnrichBook() {
+    if (quickEnriching) return;
+    quickEnriching = true;
+    try {
+      const res = await fetch(`/api/books/${bookId}/enrich/auto`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.status !== 'error') {
+        coverTimestamp = Date.now();
+        toast.success('Metadados e capa atualizados automaticamente!');
+        await loadBook();
+        dispatch('refresh');
+      } else {
+        toast.error(data.error || 'Nenhum metadado adicional encontrado.');
+      }
+    } catch {
+      toast.error('Erro de rede ao enriquecer livro.');
+    } finally {
+      quickEnriching = false;
+    }
+  }
 
   async function loadBook() {
     loading = true;
@@ -198,7 +233,7 @@
       const res = await fetch('/api/shelves');
       if (res.ok) {
         const d = await res.json();
-        availableShelves = (d.shelves || d || []).filter(s => !s.is_magic);
+        availableShelves = (d.custom || d.shelves || (Array.isArray(d) ? d : [])).filter(s => !s.is_magic);
       }
     } catch {}
   }
@@ -559,6 +594,15 @@
                 <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path>
               </svg>
               <span>Reparar</span>
+            </button>
+
+            <button 
+              class="btn btn-action-card" 
+              on:click={quickEnrichBook}
+              disabled={quickEnriching}
+              title="Preencher capa, sinopse e tags automaticamente com 1 clique"
+            >
+              <span>{quickEnriching ? '⏳ A buscar...' : '✨ Enriquecer'}</span>
             </button>
           </div>
 

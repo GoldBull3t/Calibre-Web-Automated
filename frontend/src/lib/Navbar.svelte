@@ -29,10 +29,7 @@
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) {
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-      e.preventDefault();
-      searchInputEl?.focus();
-    } else if (e.key === '/') {
+    if (e.key === '/') {
       e.preventDefault();
       searchInputEl?.focus();
     }

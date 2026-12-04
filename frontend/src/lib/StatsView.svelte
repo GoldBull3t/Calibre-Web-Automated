@@ -3,17 +3,20 @@
   import { onMount } from 'svelte';
 
   let stats = null;
+  let reading = null;
   let health = null;
   let loading = true;
 
   onMount(async () => {
     try {
-      const [resStats, resHealth] = await Promise.all([
+      const [resStats, resHealth, resReading] = await Promise.all([
         fetch('/api/stats/overview'),
-        fetch('/health')
+        fetch('/health'),
+        fetch('/api/stats/reading')
       ]);
-      stats = await resStats.json();
-      health = await resHealth.json();
+      if (resStats.ok) stats = await resStats.json();
+      if (resHealth.ok) health = await resHealth.json();
+      if (resReading.ok) reading = await resReading.json();
     } catch (e) {
       console.error(e);
     } finally {
@@ -90,6 +93,27 @@
         <div class="metric-value">{stats.goroutines}</div>
         <div class="metric-sub">Concorrência leve sem threads pesadas</div>
       </div>
+    </div>
+  {/if}
+
+  {#if reading}
+    <div class="split-card glass" style="margin-top: 20px;">
+      <div class="split-header">
+        <div>
+          <h3>Progresso &amp; Metas de Leitura</h3>
+          <p>Meta Anual: {reading.books_read_year}/{reading.annual_goal} • Meta Mensal: {reading.books_read_month}/{reading.monthly_goal} • Em curso: {reading.in_progress_count}</p>
+        </div>
+      </div>
+      {#if reading.completed_books && reading.completed_books.length > 0}
+        <div style="margin-top: 12px; display: flex; flex-direction: column; gap: 6px;">
+          {#each reading.completed_books.slice(0, 8) as cb}
+            <div style="display:flex; justify-content:space-between; font-size:13px; color:#cbd5e1; border-bottom:1px solid rgba(255,255,255,0.06); padding-bottom:4px;">
+              <span>✓ <strong>{cb.title}</strong> {cb.author ? `— ${cb.author}` : ''}</span>
+              <span style="color:#94a3b8; font-size:12px;">{(cb.completed_at || '').slice(0, 10)}</span>
+            </div>
+          {/each}
+        </div>
+      {/if}
     </div>
   {/if}
 </div>

@@ -847,6 +847,39 @@ func (h *Handler) APIDeleteAnnotation(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
 }
 
+// APIUpdateAnnotation atualiza a nota ou cor de uma anotação existente.
+func (h *Handler) APIUpdateAnnotation(w http.ResponseWriter, r *http.Request) {
+	u := h.CurrentUser(r)
+	if u == nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	annID, err := strconv.ParseInt(r.PathValue("annId"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	var req struct {
+		Note  string `json:"note"`
+		Color string `json:"color"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
+		http.Error(w, "JSON inválido", http.StatusBadRequest)
+		return
+	}
+	if err := h.db.UpdateBookAnnotation(r.Context(), u.ID, id, annID, req.Note, req.Color); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
+}
+
 // APIContinueReading devolve os últimos livros em leitura do utilizador atual.
 func (h *Handler) APIContinueReading(w http.ResponseWriter, r *http.Request) {
 	u := h.CurrentUser(r)

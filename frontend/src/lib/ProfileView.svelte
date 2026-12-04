@@ -20,20 +20,41 @@
   $: offlineTotalMB = (offlineBooks.reduce((acc, b) => acc + (b.sizeBytes || 0), 0) / (1024 * 1024)).toFixed(1);
 
   let readingGoal = Number((typeof localStorage !== 'undefined' && localStorage.getItem('cwa_reading_goal')) || 24);
+  let monthlyGoal = 2;
   let booksReadCount = 0;
+  let booksReadMonth = 0;
+  let inProgressCount = 0;
+  let completedBooks = [];
   $: goalPct = readingGoal > 0 ? Math.min(100, Math.round((booksReadCount / readingGoal) * 100)) : 0;
+  $: monthGoalPct = monthlyGoal > 0 ? Math.min(100, Math.round((booksReadMonth / monthlyGoal) * 100)) : 0;
 
-  function saveGoal() {
+  async function saveGoal() {
     try { localStorage.setItem('cwa_reading_goal', String(readingGoal)); } catch {}
+    try {
+      const res = await fetch('/api/me/reading-goals', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ annual_goal: Number(readingGoal) || 24, monthly_goal: Number(monthlyGoal) || 2 })
+      });
+      if (res.ok) {
+        toast.success(`Metas atualizadas (${readingGoal}/ano, ${monthlyGoal}/mês)!`);
+        return;
+      }
+    } catch {}
     toast.success(`Meta anual atualizada para ${readingGoal} livros!`);
   }
 
   async function loadStats() {
     try {
-      const res = await fetch('/api/stats/overview');
+      const res = await fetch('/api/stats/reading');
       if (res.ok) {
         const d = await res.json();
-        booksReadCount = d.read_books || d.books_read || 0;
+        readingGoal = d.annual_goal || readingGoal;
+        monthlyGoal = d.monthly_goal || monthlyGoal;
+        booksReadCount = d.books_read_year ?? d.books_read_total ?? 0;
+        booksReadMonth = d.books_read_month ?? 0;
+        inProgressCount = d.in_progress_count ?? 0;
+        completedBooks = d.completed_books || [];
       }
     } catch {}
   }
@@ -236,15 +257,32 @@
       </div>
 
       <div class="profile-card">
-        <h2 class="editorial-title">Meta de Leitura Anual</h2>
-        <div style="display:flex; align-items:center; gap:10px;">
+        <h2 class="editorial-title">Metas de Leitura</h2>
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
           <input type="number" min="1" max="500" bind:value={readingGoal} style="width:72px; height:34px; background:var(--bg-primary); border:1px solid var(--border-secondary); border-radius:6px; color:var(--text-primary); padding:0 8px; text-align:center;" />
-          <span class="muted" style="flex:1;">livros por ano ({booksReadCount} lidos • {goalPct}%)</span>
+          <span class="muted" style="flex:1;">livros/ano ({booksReadCount} lidos • {goalPct}%)</span>
+          <input type="number" min="1" max="100" bind:value={monthlyGoal} style="width:64px; height:34px; background:var(--bg-primary); border:1px solid var(--border-secondary); border-radius:6px; color:var(--text-primary); padding:0 8px; text-align:center;" />
+          <span class="muted">livros/mês ({booksReadMonth}/{monthlyGoal})</span>
           <button type="button" class="btn btn-secondary btn-sm" on:click={saveGoal}>Guardar</button>
         </div>
-        <div style="height:8px; border-radius:999px; background:var(--bg-primary); overflow:hidden; border:1px solid var(--border-primary);">
+        <div style="height:8px; border-radius:999px; background:var(--bg-primary); overflow:hidden; border:1px solid var(--border-primary); margin-top:8px;">
           <div style="height:100%; width:{goalPct}%; background:var(--accent); transition:width 0.3s ease;"></div>
         </div>
+        <div style="height:6px; border-radius:999px; background:var(--bg-primary); overflow:hidden; border:1px solid var(--border-primary); margin-top:6px;">
+          <div style="height:100%; width:{monthGoalPct}%; background:#10b981; transition:width 0.3s ease;"></div>
+        </div>
+        <div class="muted" style="font-size:12px; margin-top:8px;">
+          Em leitura ativa: <strong>{inProgressCount}</strong> • Concluídos recentes: <strong>{completedBooks.length}</strong>
+        </div>
+        {#if completedBooks.length > 0}
+          <div style="margin-top:8px; display:flex; flex-direction:column; gap:4px; max-height:130px; overflow-y:auto;">
+            {#each completedBooks.slice(0, 5) as cb}
+              <div style="font-size:12px; display:flex; justify-content:space-between; gap:8px; color:var(--text-secondary);">
+                <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">✓ {cb.title}{cb.author ? ` — ${cb.author}` : ''}</span>
+              </div>
+            {/each}
+          </div>
+        {/if}
       </div>
 
       <div class="profile-card">

@@ -35,6 +35,7 @@ type Result struct {
 	Language    string `json:"language,omitempty"`
 	Description string `json:"description,omitempty"`
 	Cover       string `json:"cover,omitempty"`
+	URL         string `json:"url,omitempty"`
 	InLibrary   bool   `json:"in_library,omitempty"`
 }
 
@@ -325,6 +326,75 @@ func (m *Manager) Search(ctx context.Context, query, onlySource string) SearchRe
 		m.mu.Unlock()
 	}
 	return res
+}
+
+// SearchStream executa a pesquisa em paralelo e invoca onProvider assim que cada fonte termina.
+func (m *Manager) SearchStream(ctx context.Context, query, onlySource string, onProvider func(providerID string, results []Result, err error)) {
+	if strings.EqualFold(onlySource, "all") {
+		onlySource = ""
+	}
+	cacheKey := onlySource + "|" + strings.ToLower(strings.TrimSpace(query))
+	if strings.TrimSpace(query) != "" {
+		m.mu.RLock()
+		if entry, ok := m.searchCache[cacheKey]; ok && time.Now().Before(entry.expiresAt) {
+			m.mu.RUnlock()
+			onProvider("cache", entry.res.Results, nil)
+			return
+		}
+		m.mu.RUnlock()
+	}
+
+	m.mu.RLock()
+	type job struct {
+		p   Provider
+		cfg map[string]string
+	}
+	var jobs []job
+	for _, p := range m.sortedProviders() {
+		if onlySource != "" && onlySource != p.ID() {
+			continue
+		}
+		if m.enabled(p) {
+			jobs = append(jobs, job{p, m.values(p)})
+		}
+	}
+	m.mu.RUnlock()
+
+	res := SearchResult{Results: []Result{}, Errors: map[string]string{}}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var cbMu sync.Mutex
+	for _, j := range jobs {
+		wg.Add(1)
+		go func(j job) {
+			defer wg.Done()
+			cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			r, err := j.p.Search(cctx, m.client, j.cfg, query)
+			cbMu.Lock()
+			onProvider(j.p.ID(), r, err)
+			cbMu.Unlock()
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				res.Errors[j.p.ID()] = err.Error()
+				return
+			}
+			res.Results = append(res.Results, r...)
+		}(j)
+	}
+	wg.Wait()
+	if strings.TrimSpace(query) != "" && (len(res.Results) > 0 || len(res.Errors) == 0) {
+		m.mu.Lock()
+		if m.searchCache == nil {
+			m.searchCache = make(map[string]cachedSearch)
+		}
+		m.searchCache[cacheKey] = cachedSearch{
+			res:       res,
+			expiresAt: time.Now().Add(5 * time.Minute),
+		}
+		m.mu.Unlock()
+	}
 }
 
 var unsafeName = regexp.MustCompile(`[^\w.\- ()\[\]]+`)

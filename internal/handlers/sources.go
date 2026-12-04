@@ -2,12 +2,14 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/crocodilestick/calibre-web-go/internal/auth"
+	"github.com/crocodilestick/calibre-web-go/internal/sources"
 	"github.com/flosch/pongo2/v6"
 )
 
@@ -99,6 +101,47 @@ func (h *Handler) SourcesSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(res)
+}
+
+// SourcesSearchStream transmite resultados por SSE assim que cada provedor responde.
+func (h *Handler) SourcesSearchStream(w http.ResponseWriter, r *http.Request) {
+	if !auth.HasPermission(h.CurrentUser(r), auth.RoleDownload) {
+		jsonErr(w, "Sem permissão de download", http.StatusForbidden)
+		return
+	}
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if len(q) < 2 {
+		jsonErr(w, "pesquisa demasiado curta", http.StatusBadRequest)
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		h.SourcesSearch(w, r)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	h.sourcesMgr.SearchStream(r.Context(), q, r.URL.Query().Get("source"), func(providerID string, results []sources.Result, err error) {
+		for i := range results {
+			results[i].InLibrary = h.db.HasBookTitle(r.Context(), results[i].Title)
+		}
+		payload := map[string]any{
+			"provider": providerID,
+			"results":  results,
+		}
+		if err != nil {
+			payload["error"] = err.Error()
+		}
+		b, _ := json.Marshal(payload)
+		_, _ = fmt.Fprintf(w, "event: results\ndata: %s\n\n", b)
+		flusher.Flush()
+	})
+	_, _ = fmt.Fprint(w, "event: done\ndata: {}\n\n")
+	flusher.Flush()
 }
 
 // SourcesDownload descarrega um livro de uma fonte para a pasta de ingestão (síncrono ou em fila assíncrona).

@@ -44,6 +44,16 @@
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: body.toString(),
         });
+        const pct = totalPages > 0 ? Math.round((page / totalPages) * 100) : 0;
+        await fetch(`/api/reader/progress/${bookId}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            progress: `page:${page}`,
+            percentage: pct,
+            device: 'Web Reader (Comic)',
+          }),
+        });
       } catch {}
     }, 600);
   }

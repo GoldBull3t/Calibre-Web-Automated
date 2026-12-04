@@ -11,6 +11,11 @@
   let newShelfPublic = true;
   let creating = false;
 
+  let showCreateMagicModal = false;
+  let newMagicName = '';
+  let newMagicRule = 'unread';
+  let creatingMagic = false;
+
   const defaultMagicShelves = [
     { id: 1, name: 'Recently Added', description: 'Livros adicionados recentemente à coleção', icon: '🕒' },
     { id: 2, name: 'Highly Rated', description: 'Obras com avaliação de 4 e 5 estrelas', icon: '⭐' },
@@ -36,6 +41,34 @@
 
   function selectShelf(id, name, isMagic) {
     dispatch('shelfSelect', { id, name, isMagic });
+  }
+
+  async function createMagicShelf() {
+    if (!newMagicName.trim()) return;
+    creatingMagic = true;
+    try {
+      const res = await fetch('/api/shelves/magic', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: newMagicName.trim(), rule: newMagicRule, is_public: true })
+      });
+      if (res.ok) {
+        newMagicName = '';
+        showCreateMagicModal = false;
+        await loadShelves();
+      }
+    } catch {} finally {
+      creatingMagic = false;
+    }
+  }
+
+  async function deleteMagicShelf(id, e) {
+    e.stopPropagation();
+    if (!confirm('Eliminar esta estante inteligente?')) return;
+    try {
+      const res = await fetch(`/api/shelves/magic/${id}`, { method: 'DELETE' });
+      if (res.ok) await loadShelves();
+    } catch {}
   }
 
   async function createShelf() {
@@ -137,10 +170,32 @@
   </div>
 
   <!-- Magic Shelves Section -->
-  <div class="section-title">
-    <h3>Estantes Mágicas do Sistema</h3>
-    <span class="sub-tag">Filtros dinâmicos automatizados</span>
+  <div class="section-title" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+    <div>
+      <h3>Estantes Mágicas do Sistema</h3>
+      <span class="sub-tag">Filtros dinâmicos automatizados</span>
+    </div>
+    <button type="button" class="btn btn-secondary btn-sm" on:click={() => showCreateMagicModal = !showCreateMagicModal}>
+      + Estante Inteligente
+    </button>
   </div>
+
+  {#if showCreateMagicModal}
+    <div class="glass" style="padding:14px; border-radius:12px; margin-bottom:16px; display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+      <input type="text" bind:value={newMagicName} placeholder="Nome da estante inteligente..." style="flex:1; min-width:180px; padding:8px 12px; border-radius:8px; border:1px solid var(--border-secondary); background:var(--bg-primary); color:var(--text-primary);" />
+      <select bind:value={newMagicRule} style="padding:8px 12px; border-radius:8px; border:1px solid var(--border-secondary); background:var(--bg-primary); color:var(--text-primary);">
+        <option value="unread">Por ler</option>
+        <option value="read">Já lidos</option>
+        <option value="reading">Em leitura</option>
+        <option value="min_rating">Bem avaliados (4-5★)</option>
+        <option value="recent">Adicionados recentemente</option>
+        <option value="no_cover">Sem capa</option>
+      </select>
+      <button type="button" class="btn btn-primary btn-sm" on:click={createMagicShelf} disabled={creatingMagic || !newMagicName.trim()}>
+        {creatingMagic ? 'A criar...' : 'Criar'}
+      </button>
+    </div>
+  {/if}
 
   <div class="shelves-grid">
     {#each magicShelves as ms}
@@ -168,7 +223,10 @@
           <h4>{meta.title}</h4>
           <p>{meta.desc}</p>
         </div>
-        <div class="arrow-btn">
+        <div class="arrow-btn" style="display:flex; align-items:center; gap:6px;">
+          {#if ms.id > 4}
+            <button type="button" class="btn btn-sm" style="padding:2px 6px; color:#f87171; background:transparent; border:none;" title="Eliminar" on:click={(e) => deleteMagicShelf(ms.id, e)}>×</button>
+          {/if}
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"></polyline></svg>
         </div>
       </div>

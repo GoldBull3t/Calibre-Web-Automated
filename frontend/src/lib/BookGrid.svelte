@@ -37,7 +37,7 @@
       const res = await fetch('/api/shelves');
       if (res.ok) {
         const d = await res.json();
-        shelves = (d.shelves || d || []).filter(s => !s.is_magic);
+        shelves = (d.custom || d.shelves || (Array.isArray(d) ? d : [])).filter(s => !s.is_magic);
         if (shelves.length > 0 && !targetShelfId) targetShelfId = String(shelves[0].id);
       }
     } catch {}
@@ -122,6 +122,28 @@
 
   function clearSelection() {
     selectedIds = new Set();
+  }
+
+  async function bulkSendToKindle() {
+    if (selectedIds.size === 0) return;
+    batchLoading = true;
+    let ok = 0;
+    let fail = 0;
+    try {
+      for (const id of Array.from(selectedIds)) {
+        const b = books.find(x => x.id === id);
+        const fmts = (b?.formats || []).map(f => (typeof f === 'string' ? f : f.format || '').toLowerCase()).filter(Boolean);
+        const fmt = fmts.includes('epub') ? 'epub' : (fmts[0] || 'epub');
+        const res = await fetch(`/send/${id}/${fmt}/0`, { method: 'POST' });
+        if (res.ok) ok++;
+        else fail++;
+      }
+      clearSelection();
+      selectMode = false;
+      alert(fail === 0 ? `✓ ${ok} livro(s) enviados para o teu e-Reader!` : `Enviados: ${ok}. Falhas: ${fail} (verifica o email Kindle/SMTP nas definições).`);
+    } catch {} finally {
+      batchLoading = false;
+    }
   }
 
   async function handleBatchAction(action) {
@@ -412,6 +434,9 @@
             + Estante
           </button>
         {/if}
+        <button class="btn btn-secondary btn-sm" on:click={bulkSendToKindle} disabled={batchLoading} title="Enviar selecionados para o e-Reader/Kindle">
+          Enviar e-Reader
+        </button>
         <button class="btn btn-danger btn-sm" on:click={() => handleBatchAction('delete')} disabled={batchLoading}>
           Eliminar
         </button>
