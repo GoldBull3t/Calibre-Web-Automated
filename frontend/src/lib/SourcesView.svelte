@@ -44,6 +44,45 @@
   let alertType = 'success';
   let alertTimer = null;
 
+  let tgConfig = { enabled: false, has_token: false, allowed_chat_id: 0, running: false, ingested_count: 0, last_error: '' };
+  let tgTokenInput = '';
+  let tgSaving = false;
+
+  async function fetchTelegramConfig() {
+    try {
+      const res = await fetch('/api/telegram/config');
+      if (res.ok) {
+        tgConfig = await res.json();
+      }
+    } catch {}
+  }
+
+  async function saveTelegramConfig() {
+    tgSaving = true;
+    try {
+      const res = await fetch('/api/telegram/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          enabled: tgConfig.enabled,
+          bot_token: tgTokenInput.trim(),
+          allowed_chat_id: Number(tgConfig.allowed_chat_id) || 0,
+        }),
+      });
+      if (res.ok) {
+        tgConfig = await res.json();
+        tgTokenInput = '';
+        toast.success('Ponte Telegram atualizada!');
+      } else {
+        toast.error('Erro ao guardar configuração Telegram.');
+      }
+    } catch {
+      toast.error('Erro de rede.');
+    } finally {
+      tgSaving = false;
+    }
+  }
+
   function showAlert(msg, type = 'success') {
     alertMessage = msg;
     alertType = type;
@@ -52,7 +91,7 @@
   }
 
   onMount(async () => {
-    await Promise.all([fetchSources(), fetchQueue(), fetchZLibQuota()]);
+    await Promise.all([fetchSources(), fetchQueue(), fetchZLibQuota(), fetchTelegramConfig()]);
     try {
       sseSource = new EventSource('/api/events');
       sseSource.addEventListener('source.download', (ev) => {
@@ -646,6 +685,51 @@
         {#if !isAdmin}
           <div class="cwa-alert cwa-alert-warning">
             Administrator permissions are required to modify provider settings and keys.
+          </div>
+        {/if}
+
+        {#if isAdmin}
+          <div class="cwa-setting-row" style="flex-direction: column; align-items: stretch; gap: 12px; margin-bottom: 24px; padding: 18px; border-radius: 12px; background: var(--bg-primary); border: 1px solid var(--border-secondary);">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+              <div>
+                <div class="cwa-setting-title">
+                  Ponte Telegram → Ingestão Automática
+                  <span class="cwa-badge {tgConfig.running ? 'cwa-badge-info' : 'cwa-badge-warning'}" style="margin-left: 10px;">
+                    {tgConfig.running ? `Ativo • ${tgConfig.ingested_count} livros` : 'Inativo'}
+                  </span>
+                </div>
+                <div class="cwa-setting-desc">
+                  Encaminha qualquer EPUB/PDF/MOBI/CBZ (ex.: do bot oficial da Z-Library no Telegram) para o teu bot do <code>@BotFather</code> e ele entra automaticamente na biblioteca.
+                </div>
+              </div>
+              <label class="cwa-switch">
+                <input type="checkbox" bind:checked={tgConfig.enabled} />
+                <span class="cwa-slider"></span>
+              </label>
+            </div>
+
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+              <input
+                type="password"
+                class="form-control cwa-input"
+                placeholder={tgConfig.has_token ? 'Token guardado (deixar vazio para manter)' : 'Token do @BotFather (ex: 123456:ABC...)'}
+                bind:value={tgTokenInput}
+                style="flex: 2; min-width: 220px;"
+              />
+              <input
+                type="number"
+                class="form-control cwa-input"
+                placeholder="Chat ID (0 = qualquer / enviar /id)"
+                bind:value={tgConfig.allowed_chat_id}
+                style="flex: 1; min-width: 160px;"
+              />
+              <button type="button" class="btn btn-primary btn-sm" on:click={saveTelegramConfig} disabled={tgSaving}>
+                {tgSaving ? 'A guardar...' : 'Guardar Telegram'}
+              </button>
+            </div>
+            {#if tgConfig.last_error}
+              <div class="cwa-alert cwa-alert-warning" style="margin: 0;">{tgConfig.last_error}</div>
+            {/if}
           </div>
         {/if}
 

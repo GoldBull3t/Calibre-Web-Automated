@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	"github.com/crocodilestick/calibre-web-go/internal/auth"
 	"github.com/crocodilestick/calibre-web-go/internal/cache"
@@ -62,6 +64,7 @@ type Handler struct {
 	pluginMgr      *plugins.Manager
 	sourcesMgr     *sources.Manager
 	dlQueue        *sources.DownloadQueue
+	telegram       *sources.TelegramBridge
 	coverCache     *cache.ByteLRUCache
 	spa            *spa.Handler
 	gridTpl        *pongo2.Template
@@ -110,6 +113,7 @@ func New(db *database.DB, libraryDir, booksDir, staticDir, ingestDir, pluginsDir
 		}
 	}
 	h.mamClient = mam.NewClient(os.Getenv("MAM_ID"))
+	h.telegram = sources.NewTelegramBridge(filepath.Join(libraryDir, "telegram_ingest.json"), ingestDir)
 	var pmErr error
 	h.pluginMgr, pmErr = plugins.NewManager(pluginsDir)
 	if pmErr != nil {
@@ -363,4 +367,29 @@ func (h *Handler) CSRFMiddleware(next http.Handler) http.Handler {
 // SetSPA regista o handler SPA para servir leitores modernos em Svelte diretamente nas rotas /read/*.
 func (h *Handler) SetSPA(s *spa.Handler) {
 	h.spa = s
+}
+
+// StartBackgroundAutomations inicia a ponte Telegram e o scheduler automático da Lista de Desejos.
+func (h *Handler) StartBackgroundAutomations(ctx context.Context) {
+	if h.telegram != nil {
+		h.telegram.Start(ctx)
+	}
+	go func() {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Minute):
+		}
+		h.ProcessWishlistOnce(ctx)
+		ticker := time.NewTicker(6 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				h.ProcessWishlistOnce(ctx)
+			}
+		}
+	}()
 }

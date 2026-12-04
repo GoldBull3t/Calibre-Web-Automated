@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -193,6 +194,43 @@ func (h *Handler) SourcesZLibQuota(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(q)
+}
+
+// APIGetTelegramConfig devolve o estado e configuração da ponte Telegram -> Ingestão.
+func (h *Handler) APIGetTelegramConfig(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if h.telegram == nil {
+		_ = json.NewEncoder(w).Encode(map[string]any{"enabled": false})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(h.telegram.PublicStatus())
+}
+
+// APISaveTelegramConfig guarda o token/chat_id e ativa ou pausa a ponte Telegram.
+func (h *Handler) APISaveTelegramConfig(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
+	var req struct {
+		Enabled       bool   `json:"enabled"`
+		BotToken      string `json:"bot_token"`
+		AllowedChatID int64  `json:"allowed_chat_id"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil {
+		jsonErr(w, "JSON inválido", http.StatusBadRequest)
+		return
+	}
+	if h.telegram != nil {
+		if err := h.telegram.SaveConfig(req.Enabled, req.BotToken, req.AllowedChatID); err != nil {
+			jsonErr(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(h.telegram.PublicStatus())
 }
 
 // CWASources renderiza o Centro de Fontes de Livros nativo com o design CWA 2026.

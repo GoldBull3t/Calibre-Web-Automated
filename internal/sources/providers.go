@@ -573,3 +573,102 @@ func (zLibrary) Test(ctx context.Context, c *http.Client, cfg map[string]string)
 	}
 	return nil
 }
+
+// ---------------------------------------------------------------------------
+// Internet Archive (API pública oficial; sem chave nem anti-bot)
+// ---------------------------------------------------------------------------
+
+type internetArchive struct{}
+
+func (internetArchive) ID() string   { return "archive" }
+func (internetArchive) Name() string { return "Internet Archive" }
+func (internetArchive) Description() string {
+	return "Biblioteca digital aberta (archive.org) com milhões de EPUBs e PDFs gratuitos sem bloqueios."
+}
+func (internetArchive) Fields() []Field                   { return nil }
+func (internetArchive) Configured(map[string]string) bool { return true }
+
+func (internetArchive) Search(ctx context.Context, c *http.Client, _ map[string]string, q string) ([]Result, error) {
+	u := "https://archive.org/advancedsearch.php?q=" + url.QueryEscape("("+q+") AND mediatype:texts") +
+		"&fl[]=identifier&fl[]=title&fl[]=creator&rows=20&page=1&output=json"
+	var r struct {
+		Response struct {
+			Docs []struct {
+				Identifier string `json:"identifier"`
+				Title      any    `json:"title"`
+				Creator    any    `json:"creator"`
+			} `json:"docs"`
+		} `json:"response"`
+	}
+	if err := getJSON(ctx, c, u, nil, &r); err != nil {
+		return nil, err
+	}
+	var out []Result
+	for _, d := range r.Response.Docs {
+		if d.Identifier == "" {
+			continue
+		}
+		title := fmt.Sprint(d.Title)
+		if title == "" || title == "<nil>" {
+			title = d.Identifier
+		}
+		author := ""
+		switch v := d.Creator.(type) {
+		case string:
+			author = v
+		case []any:
+			if len(v) > 0 {
+				author = fmt.Sprint(v[0])
+			}
+		}
+		out = append(out, Result{
+			Source: "archive",
+			ID:     d.Identifier,
+			Title:  title,
+			Author: author,
+			Format: "EPUB/PDF",
+			Cover:  "https://archive.org/services/img/" + url.PathEscape(d.Identifier),
+		})
+	}
+	return out, nil
+}
+
+var archiveIDRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+func (internetArchive) Resolve(ctx context.Context, c *http.Client, _ map[string]string, id string) (*Download, error) {
+	if !archiveIDRe.MatchString(id) {
+		return nil, errors.New("identificador archive.org inválido")
+	}
+	var meta struct {
+		Files []struct {
+			Name   string `json:"name"`
+			Format string `json:"format"`
+		} `json:"files"`
+	}
+	if err := getJSON(ctx, c, "https://archive.org/metadata/"+url.PathEscape(id), nil, &meta); err != nil {
+		return nil, err
+	}
+	var epubFile, pdfFile string
+	for _, f := range meta.Files {
+		low := strings.ToLower(f.Name)
+		if strings.HasSuffix(low, ".epub") && epubFile == "" {
+			epubFile = f.Name
+		} else if strings.HasSuffix(low, ".pdf") && pdfFile == "" && !strings.Contains(low, "_text.pdf") {
+			pdfFile = f.Name
+		}
+	}
+	chosen := epubFile
+	if chosen == "" {
+		chosen = pdfFile
+	}
+	if chosen == "" {
+		return nil, errors.New("nenhum ficheiro EPUB/PDF direto disponível neste item do Internet Archive")
+	}
+	dlURL := "https://archive.org/download/" + url.PathEscape(id) + "/" + url.PathEscape(chosen)
+	return &Download{URL: dlURL, Filename: chosen}, nil
+}
+
+func (internetArchive) Test(ctx context.Context, c *http.Client, _ map[string]string) error {
+	_, err := doReq(ctx, c, http.MethodGet, "https://archive.org/advancedsearch.php?q=mediatype:texts&rows=1&output=json", nil, nil)
+	return err
+}
