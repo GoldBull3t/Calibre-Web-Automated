@@ -69,6 +69,7 @@ func TestAnnasFastDownloadFlow(t *testing.T) {
 	defer srv.Close()
 
 	m := NewManager(filepath.Join(t.TempDir(), "cfg.json"))
+	m.providers["annas"] = annasArchive{}
 	if err := m.Configure("annas", map[string]string{"base_url": srv.URL, "api_key": "k"}, true); err != nil {
 		t.Fatal(err)
 	}
@@ -121,6 +122,7 @@ func TestZLibraryFlow(t *testing.T) {
 	defer srv.Close()
 
 	m := NewManager(filepath.Join(t.TempDir(), "cfg.json"))
+	m.providers["zlibrary"] = zLibrary{}
 	if err := m.Configure("zlibrary", map[string]string{"base_url": srv.URL, "user_id": "1", "user_key": "k"}, true); err != nil {
 		t.Fatal(err)
 	}
@@ -140,6 +142,7 @@ func TestZLibraryFlow(t *testing.T) {
 func TestSecretsMaskedAndPersisted(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cfg.json")
 	m := NewManager(path)
+	m.providers["annas"] = annasArchive{}
 	_ = m.Configure("annas", map[string]string{"base_url": "https://m.example", "api_key": "secret"}, true)
 	for _, i := range m.List() {
 		if i.ID == "annas" && i.Values["api_key"] != "********" {

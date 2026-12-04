@@ -25,15 +25,17 @@ import (
 
 // Result é um resultado de pesquisa normalizado.
 type Result struct {
-	Source    string `json:"source"`
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Author    string `json:"author,omitempty"`
-	Year      string `json:"year,omitempty"`
-	Format    string `json:"format,omitempty"`
-	Size      string `json:"size,omitempty"`
-	Cover     string `json:"cover,omitempty"`
-	InLibrary bool   `json:"in_library,omitempty"`
+	Source      string `json:"source"`
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Author      string `json:"author,omitempty"`
+	Year        string `json:"year,omitempty"`
+	Format      string `json:"format,omitempty"`
+	Size        string `json:"size,omitempty"`
+	Language    string `json:"language,omitempty"`
+	Description string `json:"description,omitempty"`
+	Cover       string `json:"cover,omitempty"`
+	InLibrary   bool   `json:"in_library,omitempty"`
 }
 
 // Download descreve onde obter o ficheiro de um resultado.
@@ -93,7 +95,7 @@ func NewManager(configPath string) *Manager {
 		cfg:       map[string]map[string]string{},
 		client:    &http.Client{Timeout: 60 * time.Second, Jar: jar},
 	}
-	for _, p := range []Provider{zLibrary{}, annasArchive{}, gutenberg{}, internetArchive{}} {
+	for _, p := range []Provider{openLibrary{}, gutenberg{}, internetArchive{}} {
 		m.providers[p.ID()] = p
 	}
 	if b, err := os.ReadFile(configPath); err == nil {

@@ -21,6 +21,7 @@ func TestZLibraryLoginAndQuotaMock(t *testing.T) {
 	defer srv.Close()
 
 	mgr := NewManager(filepath.Join(t.TempDir(), "sources.json"))
+	mgr.providers["zlibrary"] = zLibrary{}
 	if err := mgr.ZLibraryLogin(context.Background(), srv.URL, "user@example.com", "pass"); err != nil {
 		t.Fatalf("ZLibraryLogin falhou: %v", err)
 	}

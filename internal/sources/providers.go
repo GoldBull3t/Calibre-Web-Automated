@@ -120,6 +120,14 @@ func first(s []string) string {
 	return ""
 }
 
+func truncateDesc(s string, maxLen int) string {
+	clean := strings.Join(strings.Fields(html.UnescapeString(htmlTag.ReplaceAllString(s, " "))), " ")
+	if len(clean) <= maxLen {
+		return clean
+	}
+	return strings.TrimSpace(clean[:maxLen]) + "..."
+}
+
 // ---------------------------------------------------------------------------
 // Open Library + Internet Archive (sem chave; apenas obras de acesso público)
 // ---------------------------------------------------------------------------
@@ -143,9 +151,11 @@ func (openLibrary) Search(ctx context.Context, c *http.Client, _ map[string]stri
 			IA          []string `json:"ia"`
 			CoverI      int      `json:"cover_i"`
 			EbookAccess string   `json:"ebook_access"`
+			Subjects    []string `json:"subject"`
+			Languages   []string `json:"language"`
 		} `json:"docs"`
 	}
-	u := "https://openlibrary.org/search.json?has_fulltext=true&limit=25&fields=title,author_name,first_publish_year,ia,cover_i,ebook_access&q=" + url.QueryEscape(q)
+	u := "https://openlibrary.org/search.json?has_fulltext=true&limit=25&fields=title,author_name,first_publish_year,ia,cover_i,ebook_access,subject,language&q=" + url.QueryEscape(q)
 	if err := getJSON(ctx, c, u, nil, &r); err != nil {
 		return nil, err
 	}
@@ -154,12 +164,28 @@ func (openLibrary) Search(ctx context.Context, c *http.Client, _ map[string]stri
 		if d.EbookAccess != "public" || len(d.IA) == 0 {
 			continue
 		}
-		res := Result{Source: "openlibrary", ID: d.IA[0], Title: d.Title, Author: first(d.Authors), Format: "EPUB / PDF"}
+		res := Result{
+			Source:   "openlibrary",
+			ID:       d.IA[0],
+			Title:    d.Title,
+			Author:   first(d.Authors),
+			Format:   "EPUB / PDF",
+			Language: strings.ToUpper(first(d.Languages)),
+		}
 		if d.Year > 0 {
 			res.Year = fmt.Sprint(d.Year)
 		}
 		if d.CoverI > 0 {
 			res.Cover = fmt.Sprintf("https://covers.openlibrary.org/b/id/%d-M.jpg", d.CoverI)
+		} else {
+			res.Cover = "https://archive.org/services/img/" + url.PathEscape(d.IA[0])
+		}
+		if len(d.Subjects) > 0 {
+			limit := 4
+			if len(d.Subjects) < limit {
+				limit = len(d.Subjects)
+			}
+			res.Description = truncateDesc("Temas: "+strings.Join(d.Subjects[:limit], " • "), 260)
 		}
 		out = append(out, res)
 	}
@@ -225,7 +251,10 @@ type gutBook struct {
 	Authors []struct {
 		Name string `json:"name"`
 	} `json:"authors"`
-	Formats map[string]string `json:"formats"`
+	Summaries []string          `json:"summaries"`
+	Subjects  []string          `json:"subjects"`
+	Languages []string          `json:"languages"`
+	Formats   map[string]string `json:"formats"`
 }
 
 func (gutenberg) Search(ctx context.Context, c *http.Client, _ map[string]string, q string) ([]Result, error) {
@@ -237,9 +266,25 @@ func (gutenberg) Search(ctx context.Context, c *http.Client, _ map[string]string
 	}
 	var out []Result
 	for _, b := range r.Results {
-		res := Result{Source: "gutenberg", ID: fmt.Sprint(b.ID), Title: b.Title, Format: "epub", Cover: b.Formats["image/jpeg"]}
+		res := Result{
+			Source:   "gutenberg",
+			ID:       fmt.Sprint(b.ID),
+			Title:    b.Title,
+			Format:   "EPUB",
+			Language: strings.ToUpper(first(b.Languages)),
+			Cover:    b.Formats["image/jpeg"],
+		}
 		if len(b.Authors) > 0 {
 			res.Author = b.Authors[0].Name
+		}
+		if len(b.Summaries) > 0 {
+			res.Description = truncateDesc(b.Summaries[0], 300)
+		} else if len(b.Subjects) > 0 {
+			limit := 3
+			if len(b.Subjects) < limit {
+				limit = len(b.Subjects)
+			}
+			res.Description = truncateDesc(strings.Join(b.Subjects[:limit], " • "), 260)
 		}
 		out = append(out, res)
 	}
@@ -590,13 +635,16 @@ func (internetArchive) Configured(map[string]string) bool { return true }
 
 func (internetArchive) Search(ctx context.Context, c *http.Client, _ map[string]string, q string) ([]Result, error) {
 	u := "https://archive.org/advancedsearch.php?q=" + url.QueryEscape("("+q+") AND mediatype:texts") +
-		"&fl[]=identifier&fl[]=title&fl[]=creator&rows=20&page=1&output=json"
+		"&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=description&fl[]=year&fl[]=language&rows=20&page=1&output=json"
 	var r struct {
 		Response struct {
 			Docs []struct {
-				Identifier string `json:"identifier"`
-				Title      any    `json:"title"`
-				Creator    any    `json:"creator"`
+				Identifier  string `json:"identifier"`
+				Title       any    `json:"title"`
+				Creator     any    `json:"creator"`
+				Description any    `json:"description"`
+				Year        any    `json:"year"`
+				Language    any    `json:"language"`
 			} `json:"docs"`
 		} `json:"response"`
 	}
@@ -612,22 +660,27 @@ func (internetArchive) Search(ctx context.Context, c *http.Client, _ map[string]
 		if title == "" || title == "<nil>" {
 			title = d.Identifier
 		}
-		author := ""
-		switch v := d.Creator.(type) {
-		case string:
-			author = v
-		case []any:
-			if len(v) > 0 {
-				author = fmt.Sprint(v[0])
+		extractFirst := func(v any) string {
+			switch t := v.(type) {
+			case string:
+				return t
+			case []any:
+				if len(t) > 0 {
+					return fmt.Sprint(t[0])
+				}
 			}
+			return ""
 		}
 		out = append(out, Result{
-			Source: "archive",
-			ID:     d.Identifier,
-			Title:  title,
-			Author: author,
-			Format: "EPUB/PDF",
-			Cover:  "https://archive.org/services/img/" + url.PathEscape(d.Identifier),
+			Source:      "archive",
+			ID:          d.Identifier,
+			Title:       title,
+			Author:      extractFirst(d.Creator),
+			Year:        extractFirst(d.Year),
+			Language:    strings.ToUpper(extractFirst(d.Language)),
+			Description: truncateDesc(extractFirst(d.Description), 300),
+			Format:      "EPUB/PDF",
+			Cover:       "https://archive.org/services/img/" + url.PathEscape(d.Identifier),
 		})
 	}
 	return out, nil

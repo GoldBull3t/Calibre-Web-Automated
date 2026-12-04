@@ -533,62 +533,69 @@
               <p>Querying external book providers...</p>
             </div>
           {:else if filteredResults.length > 0}
-            <h2 class="cwa-panel-title" style="margin-bottom: 12px; font-size: 16px;">
-              Search Results ({filteredResults.length})
+            <h2 class="cwa-panel-title" style="margin-bottom: 14px; font-size: 16px;">
+              Resultados da Pesquisa ({filteredResults.length})
             </h2>
-            <table class="table cwa-table">
-              <thead>
-                <tr>
-                  <th style="width: 44px;">Cover</th>
-                  <th>Title &amp; Author</th>
-                  <th>Source</th>
-                  <th>Format</th>
-                  <th>Year</th>
-                  <th>Size</th>
-                  <th style="text-align: right; width: 140px;">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each filteredResults as r (r.source + ':' + r.id)}
-                  {@const key = `${r.source}:${r.id}`}
-                  {@const state = downloadingMap[key]}
-                  <tr>
-                    <td style="padding: 8px 12px;">
-                      {#if r.cover}
-                        <img src={r.cover} alt="" class="cwa-book-thumb" loading="lazy" referrerpolicy="no-referrer" />
-                      {:else}
-                        <div class="cwa-book-thumb-empty">📖</div>
-                      {/if}
-                    </td>
-                    <td>
-                      <div class="cwa-row-title">
-                        {r.title}
-                        {#if r.in_library}
-                          <span class="cwa-badge" style="background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); margin-left: 6px; font-size: 10px;">✓ Já na Biblioteca</span>
-                        {/if}
+            <div class="src-results-grid">
+              {#each filteredResults as r (r.source + ':' + r.id)}
+                {@const key = `${r.source}:${r.id}`}
+                {@const state = downloadingMap[key]}
+                <div class="src-result-card">
+                  <div class="src-cover-wrap">
+                    {#if r.cover}
+                      <img
+                        src={r.cover}
+                        alt={r.title}
+                        class="src-cover-img"
+                        loading="lazy"
+                        referrerpolicy="no-referrer"
+                        on:error={(e) => { e.target.style.display = 'none'; e.target.nextElementSibling?.removeAttribute('hidden'); }}
+                      />
+                      <div class="src-cover-fallback" hidden>
+                        <span class="src-fb-fmt">{(r.format || 'EPUB').toUpperCase()}</span>
+                        <span class="src-fb-title editorial-title">{r.title}</span>
                       </div>
-                      <div class="cwa-row-author">{r.author || 'Unknown author'}</div>
-                    </td>
-                    <td>
-                      <span class="cwa-badge cwa-badge-info">{sourceName(r.source)}</span>
-                    </td>
-                    <td>
-                      <span class="cwa-tag-format">{(r.format || 'EPUB').toUpperCase()}</span>
-                    </td>
-                    <td>
-                      <span class="cwa-mono-cell">{r.year || '—'}</span>
-                    </td>
-                    <td>
-                      <span class="cwa-mono-cell">{r.size || '—'}</span>
-                    </td>
-                    <td style="text-align: right; white-space: nowrap;">
+                    {:else}
+                      <div class="src-cover-fallback">
+                        <span class="src-fb-fmt">{(r.format || 'EPUB').toUpperCase()}</span>
+                        <span class="src-fb-title editorial-title">{r.title}</span>
+                      </div>
+                    {/if}
+                  </div>
+
+                  <div class="src-result-body">
+                    <div class="src-result-head">
+                      <div>
+                        <h3 class="src-result-title editorial-title">
+                          {r.title}
+                          {#if r.in_library}
+                            <span class="cwa-badge" style="background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); margin-left: 6px; font-size: 10px;">✓ Já na Biblioteca</span>
+                          {/if}
+                        </h3>
+                        <div class="src-result-meta">
+                          <span>{r.author || 'Autor Desconhecido'}</span>
+                          {#if r.year}<span>• {r.year}</span>{/if}
+                          {#if r.language}<span>• {r.language}</span>{/if}
+                          {#if r.size}<span>• {r.size}</span>{/if}
+                        </div>
+                      </div>
+                      <div style="display: flex; gap: 6px; align-items: center; flex-shrink: 0;">
+                        <span class="cwa-badge cwa-badge-info">{sourceName(r.source)}</span>
+                        <span class="cwa-tag-format">{(r.format || 'EPUB').toUpperCase()}</span>
+                      </div>
+                    </div>
+
+                    {#if r.description}
+                      <p class="src-result-desc">{r.description}</p>
+                    {/if}
+
+                    <div class="src-result-actions">
                       <button
                         type="button"
                         class="btn btn-secondary btn-sm"
-                        style="margin-right: 4px;"
                         title="Adicionar à Lista de Desejos"
                         on:click={() => addToWishlist(r.title, r.author, r.format || 'EPUB')}>
-                        ♡
+                        ♡ Lista de Desejos
                       </button>
                       <button 
                         class="btn btn-primary btn-sm"
@@ -606,11 +613,11 @@
                           <span>Descarregar</span>
                         {/if}
                       </button>
-                    </td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
+                    </div>
+                  </div>
+                </div>
+              {/each}
+            </div>
           {:else if searched}
             <div style="text-align: center; padding: 48px 20px; color: #94a3b8;">
               <p style="font-size: 15px; color: #ffffff; margin-bottom: 6px;">Nenhum livro encontrado</p>
@@ -879,6 +886,129 @@
     padding: 24px 20px 80px;
   }
 
+  .src-results-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .src-result-card {
+    display: flex;
+    gap: 16px;
+    padding: 14px;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-primary);
+    border-radius: 12px;
+    align-items: flex-start;
+    transition: border-color 0.15s ease;
+  }
+
+  .src-result-card:hover {
+    border-color: var(--border-secondary);
+  }
+
+  .src-cover-wrap {
+    width: 78px;
+    height: 116px;
+    flex-shrink: 0;
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--bg-card);
+    border: 1px solid var(--border-primary);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  }
+
+  .src-cover-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .src-cover-fallback {
+    width: 100%;
+    height: 100%;
+    padding: 8px;
+    background: #27221d;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    text-align: center;
+  }
+
+  .src-cover-fallback[hidden] { display: none; }
+
+  .src-fb-fmt {
+    font-size: 9px;
+    font-weight: 700;
+    color: var(--accent);
+    letter-spacing: 0.08em;
+  }
+
+  .src-fb-title {
+    font-size: 11px;
+    font-weight: 700;
+    color: #f5f2eb;
+    line-height: 1.25;
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .src-result-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .src-result-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .src-result-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin: 0;
+    line-height: 1.3;
+  }
+
+  .src-result-meta {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    margin-top: 3px;
+  }
+
+  .src-result-desc {
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+    margin: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .src-result-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    margin-top: 2px;
+  }
+
   /* Page Header matching /me */
   .cwa-page-header {
     display: flex;
@@ -1061,29 +1191,6 @@
     width: 100%;
     border-collapse: collapse;
     margin-bottom: 0;
-  }
-
-  .cwa-table th {
-    background: rgba(11, 15, 25, 0.6);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1) !important;
-    color: #94a3b8;
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    font-weight: 600;
-    padding: 10px 14px !important;
-  }
-
-  .cwa-table td {
-    padding: 12px 14px !important;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
-    vertical-align: middle !important;
-    color: #e2e8f0;
-    font-size: 13px;
-  }
-
-  .cwa-table tbody tr:hover {
-    background: rgba(255, 255, 255, 0.03);
   }
 
   .cwa-book-thumb {
