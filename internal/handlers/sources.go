@@ -239,6 +239,35 @@ func (h *Handler) SourcesZLibQuota(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(q)
 }
 
+// SourcesZLibBrowse devolve a vitrine automática do Z-Library (populares, recentes ou por tema).
+func (h *Handler) SourcesZLibBrowse(w http.ResponseWriter, r *http.Request) {
+	if !auth.HasPermission(h.CurrentUser(r), auth.RoleDownload) {
+		jsonErr(w, "Sem permissão", http.StatusForbidden)
+		return
+	}
+	feed := r.URL.Query().Get("feed")
+	lang := r.URL.Query().Get("lang")
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	results, configured, err := h.sourcesMgr.ZLibraryBrowse(r.Context(), feed, lang, page)
+	if err != nil {
+		jsonErr(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	for i := range results {
+		results[i].InLibrary = h.db.HasBookTitle(r.Context(), results[i].Title)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"configured": configured,
+		"feed":       feed,
+		"page":       page,
+		"results":    results,
+	})
+}
+
 // APIGetTelegramConfig devolve o estado e configuração da ponte Telegram -> Ingestão.
 func (h *Handler) APIGetTelegramConfig(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.requireAdmin(w, r); !ok {

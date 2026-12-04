@@ -435,6 +435,7 @@ func main() {
 	mux.HandleFunc("GET /api/sources/queue", h.SourcesQueue)
 	mux.HandleFunc("POST /api/sources/zlibrary/login", h.SourcesZLibLogin)
 	mux.HandleFunc("GET /api/sources/zlibrary/quota", h.SourcesZLibQuota)
+	mux.HandleFunc("GET /api/sources/zlibrary/browse", h.SourcesZLibBrowse)
 	mux.HandleFunc("GET /api/telegram/config", h.APIGetTelegramConfig)
 	mux.HandleFunc("POST /api/telegram/config", h.APISaveTelegramConfig)
 	mux.HandleFunc("GET /api/wishlist", h.APIListWishlist)

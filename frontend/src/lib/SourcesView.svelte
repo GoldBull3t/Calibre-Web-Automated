@@ -48,6 +48,50 @@
   let tgTokenInput = '';
   let tgSaving = false;
 
+  // Vitrine automática Z-Library (sem pesquisa)
+  let browseFeed = 'popular';
+  let browsePage = 1;
+  let browsing = false;
+  let browseConfigured = true;
+  let browseError = '';
+  const BROWSE_FEEDS = [
+    ['popular', '🔥 Populares'],
+    ['recent', '🆕 Recentes'],
+    ['portuguese', '🇵🇹 Português'],
+    ['psychology', '🧠 Psicologia'],
+    ['fiction', '📖 Ficção'],
+    ['technology', '💻 Tecnologia'],
+    ['business', '💼 Negócios'],
+  ];
+
+  async function loadBrowse(feed = browseFeed, append = false) {
+    browseFeed = feed;
+    const nextPage = append ? browsePage + 1 : 1;
+    browsing = true;
+    browseError = '';
+    try {
+      const res = await fetch(`/api/sources/zlibrary/browse?feed=${encodeURIComponent(feed)}&page=${nextPage}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        browseError = data.error || 'Falha ao carregar catálogo do Z-Library.';
+        return;
+      }
+      browseConfigured = Boolean(data.configured);
+      browsePage = nextPage;
+      const incoming = data.results || [];
+      if (append) {
+        const seen = new Set(results.map(x => `${x.source}:${x.id}`));
+        results = [...results, ...incoming.filter(x => !seen.has(`${x.source}:${x.id}`))];
+      } else {
+        results = incoming;
+      }
+    } catch {
+      browseError = 'Erro de rede ao carregar catálogo Z-Library.';
+    } finally {
+      browsing = false;
+    }
+  }
+
   async function fetchTelegramConfig() {
     try {
       const res = await fetch('/api/telegram/config');
@@ -91,7 +135,7 @@
   }
 
   onMount(async () => {
-    await Promise.all([fetchSources(), fetchQueue(), fetchZLibQuota(), fetchTelegramConfig()]);
+    await Promise.all([fetchSources(), fetchQueue(), fetchZLibQuota(), fetchTelegramConfig(), loadBrowse('popular', false)]);
     try {
       sseSource = new EventSource('/api/events');
       sseSource.addEventListener('source.download', (ev) => {
@@ -541,7 +585,7 @@
               on:keydown={onKeyDown}
             />
             {#if query}
-              <button class="clear-btn" on:click={() => { query = ''; }}>✕</button>
+              <button class="clear-btn" on:click={() => { query = ''; searched = false; loadBrowse(browseFeed, false); }}>✕</button>
             {/if}
           </div>
 
@@ -596,18 +640,34 @@
           </div>
         {/if}
 
-        <!-- Table Results matching CWA Table style -->
+        <!-- Vitrine Z-Library / Resultados -->
         <div style="margin-top: 24px;">
-          {#if searching && filteredResults.length === 0}
+          {#if !searched}
+            <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px;">
+              {#each BROWSE_FEEDS as [feedId, feedLabel]}
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  class:btn-primary={browseFeed === feedId}
+                  class:btn-secondary={browseFeed !== feedId}
+                  disabled={browsing}
+                  on:click={() => loadBrowse(feedId, false)}>
+                  {feedLabel}
+                </button>
+              {/each}
+            </div>
+          {/if}
+
+          {#if (searching || browsing) && filteredResults.length === 0}
             <div style="text-align: center; padding: 40px; color: #94a3b8;">
-              <p>A consultar fontes externas (até 10s)...</p>
+              <p>{searched ? 'A consultar fontes externas (até 10s)...' : 'A carregar vitrine do Z-Library...'}</p>
             </div>
           {:else if filteredResults.length > 0}
             <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
               <h2 class="cwa-panel-title" style="margin: 0; font-size: 16px;">
-                Resultados da Pesquisa ({filteredResults.length})
-                {#if searching}
-                  <span style="font-size: 12px; font-weight: 400; color: #94a3b8; margin-left: 8px;">• A carregar restantes fontes...</span>
+                {searched ? `Resultados da Pesquisa (${filteredResults.length})` : `Catálogo Z-Library (${filteredResults.length})`}
+                {#if searching || browsing}
+                  <span style="font-size: 12px; font-weight: 400; color: #94a3b8; margin-left: 8px;">• A carregar...</span>
                 {/if}
               </h2>
               <div style="display: flex; gap: 6px;">
@@ -715,6 +775,13 @@
                 </div>
               {/each}
             </div>
+            {#if !searched && browseConfigured}
+              <div style="text-align: center; margin-top: 20px;">
+                <button type="button" class="btn btn-secondary" disabled={browsing} on:click={() => loadBrowse(browseFeed, true)}>
+                  {browsing ? 'A carregar...' : 'Carregar mais livros'}
+                </button>
+              </div>
+            {/if}
           {:else if searched}
             <div style="text-align: center; padding: 48px 20px; color: #94a3b8;">
               <p style="font-size: 15px; color: #ffffff; margin-bottom: 6px;">Nenhum livro encontrado</p>
@@ -724,6 +791,15 @@
               </button>
             </div>
           {:else}
+            {#if browseError}
+              <div class="cwa-alert cwa-alert-warning" style="margin-bottom: 14px;">{browseError}</div>
+            {/if}
+            {#if !browseConfigured}
+              <div class="cwa-alert cwa-alert-info" style="margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+                <span>Configura a tua conta Z-Library para carregar automaticamente a vitrine de livros populares e recentes.</span>
+                <button type="button" class="btn btn-primary btn-sm" on:click={() => { activeSubTab = 'settings'; }}>Configurar Z-Library</button>
+              </div>
+            {/if}
             <!-- Empty initial state with CWA Operation Cards -->
             <div style="padding: 10px 0;">
               <p style="color: #94a3b8; font-size: 13.5px; margin-bottom: 16px;">
