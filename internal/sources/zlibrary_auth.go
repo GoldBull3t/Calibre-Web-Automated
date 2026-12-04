@@ -27,9 +27,10 @@ func (m *Manager) ZLibraryLogin(ctx context.Context, baseURL, email, password st
 		return errors.New("base_url do Z-Library é obrigatório")
 	}
 	u, err := url.Parse(base)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		return errors.New("base_url inválido")
 	}
+	base = u.Scheme + "://" + u.Host
 	if strings.TrimSpace(email) == "" || password == "" {
 		return errors.New("email e palavra-passe são obrigatórios")
 	}
@@ -94,6 +95,9 @@ func (m *Manager) ZLibraryLogin(ctx context.Context, baseURL, email, password st
 		}
 	}
 
+	if resp.StatusCode == 513 {
+		return errors.New("bloqueio anti-bot DiamWall (HTTP 513): este domínio bloqueia login direto do servidor; usa um domínio pessoal sem DiamWall ou usa o Anna's Archive / Project Gutenberg")
+	}
 	if resp.StatusCode != http.StatusOK || userID == "" || userKey == "" {
 		if parsed.Error != "" {
 			return errors.New(parsed.Error)

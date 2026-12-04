@@ -71,6 +71,9 @@ func doReq(ctx context.Context, c *http.Client, method, u string, body io.Reader
 			lastErr = readErr
 			continue
 		}
+		if resp.StatusCode == 513 {
+			return nil, errors.New("bloqueio anti-bot DiamWall (HTTP 513): este domínio exige verificação de browser e bloqueia pedidos diretos do servidor; usa um domínio pessoal sem DiamWall ou usa o Anna's Archive / Project Gutenberg")
+		}
 		if resp.StatusCode >= 500 && resp.StatusCode < 600 {
 			lastErr = fmt.Errorf("HTTP %d", resp.StatusCode)
 			continue
@@ -86,7 +89,15 @@ func doReq(ctx context.Context, c *http.Client, method, u string, body io.Reader
 func splitMirrors(raw string) []string {
 	var out []string
 	for _, p := range strings.Split(raw, ",") {
-		p = strings.TrimRight(strings.TrimSpace(p), "/")
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if u, err := url.Parse(p); err == nil && u.Scheme != "" && u.Host != "" {
+			p = u.Scheme + "://" + u.Host
+		} else {
+			p = strings.TrimRight(p, "/")
+		}
 		if p != "" {
 			out = append(out, p)
 		}
@@ -536,7 +547,11 @@ func (zLibrary) Test(ctx context.Context, c *http.Client, cfg map[string]string)
 	form := url.Values{"message": {"test"}, "limit": {"1"}}
 	h := zHeaders(cfg)
 	h["Content-Type"] = "application/x-www-form-urlencoded"
-	b, err := doReq(ctx, c, http.MethodPost, strings.TrimRight(cfg["base_url"], "/")+"/eapi/book/search", strings.NewReader(form.Encode()), h)
+	base := cfg["base_url"]
+	if mirrors := splitMirrors(base); len(mirrors) > 0 {
+		base = mirrors[0]
+	}
+	b, err := doReq(ctx, c, http.MethodPost, strings.TrimRight(base, "/")+"/eapi/book/search", strings.NewReader(form.Encode()), h)
 	if err != nil {
 		return fmt.Errorf("falha ao contactar domínio Z-Library: %w", err)
 	}
