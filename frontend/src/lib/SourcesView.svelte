@@ -458,7 +458,7 @@
         Fontes de Livros &amp; Aquisição
       </h1>
       <p class="cwa-page-subtitle">
-        Pesquisa federada em tempo real e download automático via Open Library, Internet Archive e Project Gutenberg.
+        Pesquisa e download automático via Z-Library (EAPI) e Bot do Telegram.
       </p>
     </div>
     <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
