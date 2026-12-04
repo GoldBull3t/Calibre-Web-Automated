@@ -77,6 +77,11 @@
   }
 
   $: totalPages = Math.ceil(totalBooks / pageSize) || 1;
+  $: progressMap = (continueReading || []).reduce((acc, item) => {
+    const id = item?.book_id || item?.id;
+    if (id) acc[id] = item.percentage > 0 ? item.percentage : 15;
+    return acc;
+  }, {});
 
   function onSortChange(e) {
     dispatch('sortChange', { sort: e.target.value });
@@ -371,6 +376,7 @@
             {book} 
             {selectMode} 
             isSelected={selectedIds.has(book.id)}
+            progressPct={progressMap[book.id] || 0}
             on:select={handleSelectBook} 
             on:toggleSelect={toggleBookSelect}
             on:read={(e) => dispatch('readBook', { bookId: e.detail.book.id, book: e.detail.book })}

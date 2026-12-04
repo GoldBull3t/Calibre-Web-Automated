@@ -125,6 +125,19 @@
     window.removeEventListener('keydown', handleKeydown);
     clearTimeout(saveTimer);
   });
+
+  function onWebtoonScroll(e) {
+    if (viewMode !== 'webtoon' || !totalPages) return;
+    const el = e.currentTarget;
+    const maxScroll = el.scrollHeight - el.clientHeight;
+    if (maxScroll <= 0) return;
+    const ratio = Math.max(0, Math.min(1, el.scrollTop / maxScroll));
+    const est = Math.max(1, Math.min(totalPages, Math.round(ratio * (totalPages - 1)) + 1));
+    if (est !== currentPage) {
+      currentPage = est;
+      saveProgress(est);
+    }
+  }
 </script>
 
 <div class="comic-shell">
@@ -176,6 +189,7 @@
   <main
     class="comic-stage"
     class:webtoon-stage={viewMode === 'webtoon'}
+    on:scroll={onWebtoonScroll}
     on:touchstart={(e) => { touchStartX = e?.changedTouches?.[0]?.screenX || 0; }}
     on:touchend={(e) => {
       if (!touchStartX || viewMode === 'webtoon') return;

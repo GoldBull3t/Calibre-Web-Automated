@@ -49,6 +49,8 @@
   let fontFamily = savedPrefs.fontFamily || 'serif';
   let flowMode = savedPrefs.flowMode || 'paginated'; // 'paginated' | 'scrolled'
   let spreadMode = savedPrefs.spreadMode || 'auto';    // 'auto' | 'none'
+  let marginSize = savedPrefs.marginSize || 'normal';  // 'compact' | 'normal' | 'wide'
+  let textAlign = savedPrefs.textAlign || 'justify';   // 'justify' | 'left'
 
   let viewerEl;
   let epubBook = null;
@@ -99,6 +101,8 @@
         fontFamily,
         flowMode,
         spreadMode,
+        marginSize,
+        textAlign,
       }));
     } catch {}
   }
@@ -325,17 +329,23 @@
     const t = THEMES[readerTheme] || THEMES.dark;
     const f = FONTS.find(x => x.id === fontFamily) || FONTS[0];
 
+    const padX = marginSize === 'compact' ? '2%' : marginSize === 'wide' ? '12%' : '6%';
+
     rendition.themes.default({
       'html, body': {
         background: `${t.bg} !important`,
         color: `${t.fg} !important`,
         'font-family': `${f.css} !important`,
         'line-height': `${lineHeight} !important`,
+        'padding-left': `${padX} !important`,
+        'padding-right': `${padX} !important`,
+        'box-sizing': 'border-box !important',
       },
       'p, div, span, li, blockquote, dd, dt': {
         color: `${t.fg} !important`,
         'font-family': `${f.css} !important`,
         'line-height': `${lineHeight} !important`,
+        'text-align': `${textAlign} !important`,
       },
       'h1, h2, h3, h4, h5, h6': {
         color: `${t.fg} !important`,
@@ -909,6 +919,19 @@
             <button type="button" class:active={spreadMode === 'none'} on:click={() => reinitRendition('paginated', 'none')}>1 Página</button>
           </div>
         {/if}
+      </div>
+
+      <div class="setting-group">
+        <div class="setting-label">Margens &amp; Alinhamento</div>
+        <div class="stepper-row">
+          <button type="button" class:active={marginSize === 'compact'} on:click={() => { marginSize = 'compact'; applyTypography(); }}>Estreita</button>
+          <button type="button" class:active={marginSize === 'normal'} on:click={() => { marginSize = 'normal'; applyTypography(); }}>Normal</button>
+          <button type="button" class:active={marginSize === 'wide'} on:click={() => { marginSize = 'wide'; applyTypography(); }}>Larga</button>
+        </div>
+        <div class="stepper-row" style="margin-top:6px;">
+          <button type="button" class:active={textAlign === 'justify'} on:click={() => { textAlign = 'justify'; applyTypography(); }}>Justificado</button>
+          <button type="button" class:active={textAlign === 'left'} on:click={() => { textAlign = 'left'; applyTypography(); }}>À Esquerda</button>
+        </div>
       </div>
     </div>
   {/if}

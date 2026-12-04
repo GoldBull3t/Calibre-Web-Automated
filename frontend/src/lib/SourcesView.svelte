@@ -50,6 +50,7 @@
 
   // Vitrine automática Z-Library (sem pesquisa)
   let browseFeed = 'popular';
+  let selectedLang = '';
   let browsePage = 1;
   let browsing = false;
   let browseConfigured = true;
@@ -70,7 +71,9 @@
     browsing = true;
     browseError = '';
     try {
-      const res = await fetch(`/api/sources/zlibrary/browse?feed=${encodeURIComponent(feed)}&page=${nextPage}`);
+      const params = new URLSearchParams({ feed, page: String(nextPage) });
+      if (selectedLang) params.set('lang', selectedLang);
+      const res = await fetch('/api/sources/zlibrary/browse?' + params.toString());
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         browseError = data.error || 'Falha ao carregar catálogo do Z-Library.';
@@ -598,7 +601,17 @@
             </select>
           </div>
 
-          <div class="search-select-wrap" style="max-width: 170px;">
+          <div class="search-select-wrap" style="max-width: 160px;">
+            <select class="form-control cwa-select" bind:value={selectedLang} on:change={() => { if (!searched) loadBrowse(browseFeed, false); }}>
+              <option value="">Todos os Idiomas</option>
+              <option value="portuguese">Português</option>
+              <option value="english">Inglês</option>
+              <option value="spanish">Espanhol</option>
+              <option value="french">Francês</option>
+            </select>
+          </div>
+
+          <div class="search-select-wrap" style="max-width: 155px;">
             <select class="form-control cwa-select" bind:value={selectedFormat}>
               <option value="all">Todos os Formatos</option>
               <option value="epub">EPUB</option>
@@ -659,8 +672,17 @@
           {/if}
 
           {#if (searching || browsing) && filteredResults.length === 0}
-            <div style="text-align: center; padding: 40px; color: #94a3b8;">
-              <p>{searched ? 'A consultar fontes externas (até 10s)...' : 'A carregar vitrine do Z-Library...'}</p>
+            <div class="src-results-grid">
+              {#each [1, 2, 3, 4, 5, 6] as _}
+                <div class="src-result-card" style="opacity: 0.55; pointer-events: none;">
+                  <div class="src-cover-wrap" style="background: rgba(255,255,255,0.06);"></div>
+                  <div class="src-result-body">
+                    <div style="height: 18px; width: 70%; border-radius: 6px; background: rgba(255,255,255,0.08); margin-bottom: 10px;"></div>
+                    <div style="height: 12px; width: 45%; border-radius: 6px; background: rgba(255,255,255,0.06); margin-bottom: 14px;"></div>
+                    <div style="height: 36px; width: 92%; border-radius: 6px; background: rgba(255,255,255,0.05);"></div>
+                  </div>
+                </div>
+              {/each}
             </div>
           {:else if filteredResults.length > 0}
             <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
@@ -859,12 +881,12 @@
       <div class="cwa-settings-section">
         <h2 class="cwa-panel-title">
           <span class="glyphicon glyphicon-cog"></span>
-          Book Provider Credentials &amp; Services
+          Credenciais &amp; Serviços de Livros
         </h2>
 
         {#if !isAdmin}
           <div class="cwa-alert cwa-alert-warning">
-            Administrator permissions are required to modify provider settings and keys.
+            São necessárias permissões de Administrador para alterar definições e credenciais.
           </div>
         {/if}
 
@@ -1027,17 +1049,17 @@
                   {#if isAdmin}
                     <div style="display: flex; gap: 10px; margin-top: 10px;">
                       <button class="btn btn-default" type="button" on:click={() => testConnection(s.id)} disabled={testing || saving}>
-                        {testing ? 'Testing connection...' : 'Test Connection'}
+                        {testing ? 'A testar ligação...' : 'Testar Ligação'}
                       </button>
                       <button class="btn btn-primary" type="button" on:click={() => saveConfig(s.id)} disabled={saving}>
-                        {saving ? 'Saving...' : 'Save Settings'}
+                        {saving ? 'A guardar...' : 'Guardar Definições'}
                       </button>
                     </div>
                   {/if}
                 </div>
               {:else}
                 <div style="font-size: 13px; color: #94a3b8; padding-top: 6px;">
-                  This is a public service. No API keys or credentials are required.
+                  Serviço público sem necessidade de chave API ou credenciais.
                 </div>
               {/if}
             </div>

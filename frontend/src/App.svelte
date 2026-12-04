@@ -237,6 +237,18 @@
           fetchBooks();
         } catch (_) {}
       });
+      sseSource.addEventListener('book.enriched', () => {
+        fetchBooks();
+      });
+      sseSource.addEventListener('source.download', (e) => {
+        try {
+          const data = JSON.parse(e.data);
+          if (data?.payload?.status === 'completed') {
+            fetchBooks();
+            fetchContinueReading();
+          }
+        } catch (_) {}
+      });
     } catch (e) {
       console.warn('SSE broker connection failed:', e);
     }

@@ -99,7 +99,7 @@
 </script>
 
 <div class="cmd-overlay" on:click={() => dispatch('close')} on:keydown={onKeydown} role="presentation">
-  <div class="cmd-box" on:click|stopPropagation role="dialog" aria-modal="true" tabindex="-1">
+  <div class="cmd-box" on:click|stopPropagation on:keydown|stopPropagation role="dialog" aria-modal="true" tabindex="-1">
     <div class="cmd-input-row">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
         <circle cx="11" cy="11" r="8"></circle>

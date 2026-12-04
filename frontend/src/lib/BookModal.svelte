@@ -53,14 +53,29 @@
     loadUserDefaults();
   });
 
+  let readingProgressPct = 0;
+  let notesCount = 0;
+
   async function loadUserDefaults() {
     try {
-      const res = await fetch('/api/me');
-      if (res.ok) {
-        const u = await res.json();
+      const [meRes, progRes, annRes] = await Promise.all([
+        fetch('/api/me'),
+        fetch(`/api/reader/progress/${bookId}`),
+        fetch(`/api/books/${bookId}/annotations`)
+      ]);
+      if (meRes.ok) {
+        const u = await meRes.json();
         if (!sendEmail && (u.kindle_mail || u.email)) {
           sendEmail = u.kindle_mail || u.email;
         }
+      }
+      if (progRes.ok) {
+        const p = await progRes.json();
+        readingProgressPct = Math.round(p.percentage || 0);
+      }
+      if (annRes.ok) {
+        const a = await annRes.json();
+        notesCount = (a.annotations || []).length;
       }
     } catch {}
   }
@@ -494,6 +509,17 @@
               <span>Substituir</span>
             </label>
           </div>
+
+          {#if readingProgressPct > 0 || notesCount > 0}
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; font-size:12px; color:var(--text-secondary);">
+              {#if readingProgressPct > 0}
+                <span class="cwa-badge cwa-badge-info" style="font-size:11px;">📖 {readingProgressPct}% lido</span>
+              {/if}
+              {#if notesCount > 0}
+                <span class="cwa-badge" style="font-size:11px; background:rgba(255,255,255,0.06);">📝 {notesCount} nota(s)</span>
+              {/if}
+            </div>
+          {/if}
 
           <!-- Hero Action: Ler Agora -->
           <button class="btn btn-hero-read" on:click={() => onRead('')}>

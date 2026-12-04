@@ -5,6 +5,7 @@
   export let book;
   export let selectMode = false;
   export let isSelected = false;
+  export let progressPct = 0;
 
   const dispatch = createEventDispatcher();
   let coverFailed = false;
@@ -102,6 +103,12 @@
       <div class="offline-badge" title="Guardado no dispositivo para leitura offline">
         <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
         <span>Offline</span>
+      </div>
+    {/if}
+
+    {#if progressPct > 0 && progressPct < 100 && !book.read_status && !selectMode}
+      <div style="position:absolute; left:0; right:0; bottom:0; height:4px; background:rgba(0,0,0,0.45); z-index:4;" title="Progresso: {Math.round(progressPct)}%">
+        <div style="height:100%; width:{Math.min(100, Math.round(progressPct))}%; background:#f59e0b;"></div>
       </div>
     {/if}
 
