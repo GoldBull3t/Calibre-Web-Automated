@@ -24,7 +24,7 @@ type ZLibraryQuotaInfo struct {
 func (m *Manager) ZLibraryLogin(ctx context.Context, baseURL, email, password string) error {
 	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if base == "" {
-		return errors.New("base_url do Z-Library é obrigatório")
+		base = "https://z-lib.gd"
 	}
 	u, err := url.Parse(base)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {

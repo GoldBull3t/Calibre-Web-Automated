@@ -488,7 +488,7 @@ func (zLibrary) Description() string {
 }
 func (zLibrary) Fields() []Field {
 	return []Field{
-		{Key: "base_url", Label: "URL base (domínio pessoal)"},
+		{Key: "base_url", Label: "URL base EAPI (padrão: https://z-lib.gd)", Default: "https://z-lib.gd"},
 		{Key: "user_id", Label: "remix_userid"},
 		{Key: "user_key", Label: "remix_userkey", Secret: true},
 	}
@@ -510,15 +510,17 @@ func (zLibrary) Search(ctx context.Context, c *http.Client, cfg map[string]strin
 	if len(mirrors) == 0 {
 		return nil, errors.New("base_url do Z-Library não configurado")
 	}
-	form := url.Values{"message": {q}, "limit": {"25"}}
+	form := url.Values{"message": {q}, "limit": {"25"}, "order": {"relevance"}}
 	h := zHeaders(cfg)
 	h["Content-Type"] = "application/x-www-form-urlencoded"
 
 	var b []byte
+	var usedBase string
 	var lastErr error
 	for _, base := range mirrors {
 		b, lastErr = doReq(ctx, c, http.MethodPost, base+"/eapi/book/search", strings.NewReader(form.Encode()), h)
 		if lastErr == nil {
+			usedBase = base
 			break
 		}
 	}
@@ -533,14 +535,16 @@ func (zLibrary) Search(ctx context.Context, c *http.Client, cfg map[string]strin
 		Error   string `json:"error"`
 		Message string `json:"message"`
 		Books   []struct {
-			ID     json.Number `json:"id"`
-			Hash   string      `json:"hash"`
-			Title  string      `json:"title"`
-			Author string      `json:"author"`
-			Year   json.Number `json:"year"`
-			Ext    string      `json:"extension"`
-			Size   string      `json:"filesizeString"`
-			Cover  string      `json:"cover"`
+			ID       json.Number `json:"id"`
+			Hash     string      `json:"hash"`
+			Title    string      `json:"title"`
+			Author   string      `json:"author"`
+			Year     json.Number `json:"year"`
+			Ext      string      `json:"extension"`
+			Size     string      `json:"filesizeString"`
+			Language string      `json:"language"`
+			Cover    string      `json:"cover"`
+			Href     string      `json:"href"`
 		} `json:"books"`
 	}
 	if err := json.Unmarshal(b, &r); err != nil {
@@ -555,9 +559,18 @@ func (zLibrary) Search(ctx context.Context, c *http.Client, cfg map[string]strin
 	}
 	var out []Result
 	for _, bk := range r.Books {
+		bookURL := ""
+		if bk.Href != "" && usedBase != "" {
+			if strings.HasPrefix(bk.Href, "http") {
+				bookURL = bk.Href
+			} else {
+				bookURL = usedBase + bk.Href
+			}
+		}
 		out = append(out, Result{
 			Source: "zlibrary", ID: bk.ID.String() + "/" + bk.Hash, Title: bk.Title, Author: bk.Author,
-			Year: bk.Year.String(), Format: bk.Ext, Size: bk.Size, Cover: bk.Cover,
+			Year: bk.Year.String(), Format: strings.ToUpper(bk.Ext), Size: bk.Size,
+			Language: strings.ToUpper(bk.Language), Cover: bk.Cover, URL: bookURL,
 		})
 	}
 	return out, nil

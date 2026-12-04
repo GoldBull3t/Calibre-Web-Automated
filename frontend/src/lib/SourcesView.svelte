@@ -932,7 +932,7 @@
 
                   {#if s.id === 'zlibrary'}
                     <div class="cwa-hint-box">
-                      <strong>Credenciais Z-Library:</strong> Domínios públicos como <code>z-library.sk</code> usam proteção anti-bot (DiamWall). Entra primeiro no browser, copia o teu <strong>domínio pessoal</strong> (URL após login) e os cookies <code>remix_userid</code> e <code>remix_userkey</code> (F12 &gt; Application/Storage &gt; Cookies), ou usa o Login Direto acima com o teu domínio pessoal.
+                      <strong>Credenciais Z-Library (EAPI):</strong> Usa <code>https://z-lib.gd</code> (ou o teu domínio pessoal) no URL base e inicia sessão acima com o teu Email e Palavra-passe para guardar automaticamente os cookies <code>remix_userid</code> e <code>remix_userkey</code>.
                     </div>
                   {/if}
 
