@@ -466,7 +466,7 @@
             <input 
               type="text" 
               class="form-control cwa-input" 
-              placeholder="Search by title, author, ISBN or paste Anna's Archive MD5 hash..." 
+              placeholder="Pesquisar por título, autor ou tema..." 
               bind:value={query} 
               on:keydown={onKeyDown}
             />
@@ -477,16 +477,16 @@
 
           <div class="search-select-wrap">
             <select class="form-control cwa-select" bind:value={selectedSource}>
-              <option value="">All Active Sources</option>
+              <option value="">Todas as Fontes Ativas</option>
               {#each sources as s}
-                <option value={s.id}>{s.name} {!s.configured ? '(No API key)' : ''}</option>
+                <option value={s.id}>{s.name} {!s.configured ? '(Sem API key)' : ''}</option>
               {/each}
             </select>
           </div>
 
           <div class="search-select-wrap" style="max-width: 170px;">
             <select class="form-control cwa-select" bind:value={selectedFormat}>
-              <option value="all">All Formats</option>
+              <option value="all">Todos os Formatos</option>
               <option value="epub">EPUB</option>
               <option value="pdf">PDF</option>
               <option value="mobi">MOBI / AZW3</option>
@@ -495,13 +495,13 @@
 
           <button class="btn btn-primary" on:click={executeSearch} disabled={searching} style="height: 38px;">
             {#if searching}
-              <span>Searching...</span>
+              <span>A pesquisar...</span>
             {:else}
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-right: 4px; vertical-align: middle;">
                 <circle cx="11" cy="11" r="8"></circle>
                 <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
               </svg>
-              <span>Search</span>
+              <span>Pesquisar</span>
             {/if}
           </button>
         </div>
@@ -530,12 +530,26 @@
         <div style="margin-top: 24px;">
           {#if searching}
             <div style="text-align: center; padding: 40px; color: #94a3b8;">
-              <p>Querying external book providers...</p>
+              <p>A consultar fontes externas (até 10s)...</p>
             </div>
           {:else if filteredResults.length > 0}
-            <h2 class="cwa-panel-title" style="margin-bottom: 14px; font-size: 16px;">
-              Resultados da Pesquisa ({filteredResults.length})
-            </h2>
+            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
+              <h2 class="cwa-panel-title" style="margin: 0; font-size: 16px;">
+                Resultados da Pesquisa ({filteredResults.length})
+              </h2>
+              <div style="display: flex; gap: 6px;">
+                {#each [['all', 'Todos'], ['epub', 'EPUB'], ['pdf', 'PDF']] as [fmt, label]}
+                  <button
+                    type="button"
+                    class="btn btn-sm"
+                    class:btn-primary={selectedFormat === fmt}
+                    class:btn-secondary={selectedFormat !== fmt}
+                    on:click={() => { selectedFormat = fmt; }}>
+                    {label}
+                  </button>
+                {/each}
+              </div>
+            </div>
             <div class="src-results-grid">
               {#each filteredResults as r (r.source + ':' + r.id)}
                 {@const key = `${r.source}:${r.id}`}
@@ -614,6 +628,11 @@
                         {/if}
                       </button>
                     </div>
+                    {#if state === 'error' && downloadErrorMap[key]}
+                      <div style="margin-top: 6px; font-size: 12px; color: #f87171;">
+                        {downloadErrorMap[key]}
+                      </div>
+                    {/if}
                   </div>
                 </div>
               {/each}

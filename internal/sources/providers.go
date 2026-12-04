@@ -634,7 +634,7 @@ func (internetArchive) Fields() []Field                   { return nil }
 func (internetArchive) Configured(map[string]string) bool { return true }
 
 func (internetArchive) Search(ctx context.Context, c *http.Client, _ map[string]string, q string) ([]Result, error) {
-	u := "https://archive.org/advancedsearch.php?q=" + url.QueryEscape("("+q+") AND mediatype:texts") +
+	u := "https://archive.org/advancedsearch.php?q=" + url.QueryEscape("("+q+") AND mediatype:texts AND format:(\"EPUB\" OR \"Text PDF\") AND NOT collection:inlibrary") +
 		"&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=description&fl[]=year&fl[]=language&rows=20&page=1&output=json"
 	var r struct {
 		Response struct {

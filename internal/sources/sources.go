@@ -78,12 +78,18 @@ type Info struct {
 }
 
 // Manager guarda a configuração e coordena pesquisas/downloads.
+type cachedSearch struct {
+	res       SearchResult
+	expiresAt time.Time
+}
+
 type Manager struct {
-	mu        sync.RWMutex
-	path      string
-	providers map[string]Provider
-	cfg       map[string]map[string]string
-	client    *http.Client
+	mu          sync.RWMutex
+	path        string
+	providers   map[string]Provider
+	cfg         map[string]map[string]string
+	client      *http.Client
+	searchCache map[string]cachedSearch
 }
 
 // NewManager cria o gestor; configPath é o ficheiro JSON onde a configuração é guardada.
@@ -222,6 +228,16 @@ func (m *Manager) Search(ctx context.Context, query, onlySource string) SearchRe
 	if strings.EqualFold(onlySource, "all") {
 		onlySource = ""
 	}
+	cacheKey := onlySource + "|" + strings.ToLower(strings.TrimSpace(query))
+	if strings.TrimSpace(query) != "" {
+		m.mu.RLock()
+		if entry, ok := m.searchCache[cacheKey]; ok && time.Now().Before(entry.expiresAt) {
+			m.mu.RUnlock()
+			return entry.res
+		}
+		m.mu.RUnlock()
+	}
+
 	m.mu.RLock()
 	type job struct {
 		p   Provider
@@ -245,7 +261,7 @@ func (m *Manager) Search(ctx context.Context, query, onlySource string) SearchRe
 		wg.Add(1)
 		go func(j job) {
 			defer wg.Done()
-			cctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+			cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
 			r, err := j.p.Search(cctx, m.client, j.cfg, query)
 			mu.Lock()
@@ -289,6 +305,25 @@ func (m *Manager) Search(ctx context.Context, query, onlySource string) SearchRe
 		}
 		return res.Results[i].Source < res.Results[k].Source
 	})
+	if strings.TrimSpace(query) != "" && (len(res.Results) > 0 || len(res.Errors) == 0) {
+		m.mu.Lock()
+		if m.searchCache == nil {
+			m.searchCache = make(map[string]cachedSearch)
+		}
+		if len(m.searchCache) > 100 {
+			now := time.Now()
+			for k, v := range m.searchCache {
+				if now.After(v.expiresAt) {
+					delete(m.searchCache, k)
+				}
+			}
+		}
+		m.searchCache[cacheKey] = cachedSearch{
+			res:       res,
+			expiresAt: time.Now().Add(5 * time.Minute),
+		}
+		m.mu.Unlock()
+	}
 	return res
 }
 
