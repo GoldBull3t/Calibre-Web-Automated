@@ -194,6 +194,44 @@
     }
   }
 
+  let testingSmtp = false;
+  let smtpTestRecipient = '';
+  async function testSMTP() {
+    testingSmtp = true;
+    try {
+      const res = await fetch('/api/admin/smtp/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recipient: smtpTestRecipient.trim() }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok && d.success) {
+        toast.success(d.message || 'Email de teste enviado!');
+      } else {
+        toast.error(d.error || 'Falha ao enviar email de teste.');
+      }
+    } catch {
+      toast.error('Erro de rede ao testar SMTP.');
+    } finally {
+      testingSmtp = false;
+    }
+  }
+
+  let serverLogs = [];
+  let loadingLogs = false;
+  async function loadServerLogs() {
+    loadingLogs = true;
+    try {
+      const res = await fetch('/api/admin/logs');
+      if (res.ok) {
+        const d = await res.json();
+        serverLogs = (d.lines || []).slice().reverse();
+      }
+    } catch {} finally {
+      loadingLogs = false;
+    }
+  }
+
   function startEventStream() {
     if (eventSource || typeof EventSource === 'undefined') return;
     eventSource = new EventSource('/api/events');
@@ -218,6 +256,10 @@
 
   $: if (subTab === 'smtp' && !smtp.server) {
     loadSMTP();
+  }
+
+  $: if (subTab === 'logs') {
+    loadServerLogs();
   }
 
   onDestroy(() => {
@@ -250,6 +292,9 @@
     </button>
     <button type="button" class="hub-tab" class:active={subTab === 'smtp'} on:click={() => subTab = 'smtp'}>
       Email (SMTP)
+    </button>
+    <button type="button" class="hub-tab" class:active={subTab === 'logs'} on:click={() => subTab = 'logs'}>
+      Logs do Servidor
     </button>
     <button type="button" class="hub-tab" class:active={subTab === 'stats'} on:click={() => subTab = 'stats'}>
       Estatísticas
@@ -425,9 +470,15 @@
             <h2 class="editorial-title">Servidor de Email (SMTP / Send-to-Kindle)</h2>
             <p>Configuração usada para enviar livros por email para Kindle ou Kobo.</p>
           </div>
-          <button type="submit" class="btn btn-primary btn-sm" disabled={savingSmtp}>
-            {savingSmtp ? 'A guardar...' : 'Guardar SMTP'}
-          </button>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <input type="email" bind:value={smtpTestRecipient} placeholder="Email para teste (opcional)" style="height:32px; padding:0 10px; border-radius:6px; border:1px solid var(--border-secondary); background:var(--bg-primary); color:var(--text-primary); font-size:12px;" />
+            <button type="button" class="btn btn-secondary btn-sm" on:click={testSMTP} disabled={testingSmtp}>
+              {testingSmtp ? 'A testar...' : 'Testar SMTP'}
+            </button>
+            <button type="submit" class="btn btn-primary btn-sm" disabled={savingSmtp}>
+              {savingSmtp ? 'A guardar...' : 'Guardar SMTP'}
+            </button>
+          </div>
         </div>
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px;">
           <label class="smtp-field">
@@ -460,6 +511,27 @@
           </label>
         </div>
       </form>
+    {:else if subTab === 'logs'}
+      <div class="users-panel">
+        <div class="users-head">
+          <div>
+            <h2 class="editorial-title">Logs do Servidor em Tempo Real</h2>
+            <p>Últimas {serverLogs.length} linhas registadas pelo servidor (Bot Telegram, Watcher, Z-Library e HTTP).</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" on:click={loadServerLogs} disabled={loadingLogs}>
+            {loadingLogs ? 'A atualizar...' : 'Atualizar Logs'}
+          </button>
+        </div>
+        <div style="background: rgba(0,0,0,0.45); border: 1px solid var(--border-primary); border-radius: 10px; padding: 12px; max-height: 460px; overflow-y: auto; font-family: monospace; font-size: 12px; line-height: 1.5; color: #cbd5e1;">
+          {#if serverLogs.length === 0}
+            <span style="color: #64748b;">Sem logs registados nesta sessão ainda.</span>
+          {:else}
+            {#each serverLogs as line}
+              <div style="border-bottom: 1px solid rgba(255,255,255,0.04); padding: 2px 0; word-break: break-word;">{line}</div>
+            {/each}
+          {/if}
+        </div>
+      </div>
     {:else}
       <StatsView />
     {/if}

@@ -511,6 +511,9 @@ func (zLibrary) Search(ctx context.Context, c *http.Client, cfg map[string]strin
 		return nil, errors.New("base_url do Z-Library não configurado")
 	}
 	form := url.Values{"message": {q}, "limit": {"25"}, "order": {"relevance"}}
+	if lang := langFromContext(ctx); lang != "" {
+		form.Add("languages[]", lang)
+	}
 	h := zHeaders(cfg)
 	h["Content-Type"] = "application/x-www-form-urlencoded"
 

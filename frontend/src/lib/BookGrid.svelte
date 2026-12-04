@@ -129,6 +129,27 @@
     selectedIds = new Set();
   }
 
+  async function bulkEnrichSelected() {
+    if (selectedIds.size === 0) return;
+    batchLoading = true;
+    let ok = 0;
+    let fail = 0;
+    try {
+      for (const id of Array.from(selectedIds)) {
+        const res = await fetch(`/api/books/${id}/enrich/auto`, { method: 'POST' });
+        const d = await res.json().catch(() => ({}));
+        if (res.ok && d.status !== 'error') ok++;
+        else fail++;
+      }
+      clearSelection();
+      selectMode = false;
+      dispatch('refresh');
+      alert(fail === 0 ? `✓ ${ok} livro(s) enriquecidos automaticamente!` : `Enriquecidos: ${ok}. Sem resultados: ${fail}.`);
+    } catch {} finally {
+      batchLoading = false;
+    }
+  }
+
   async function bulkSendToKindle() {
     if (selectedIds.size === 0) return;
     batchLoading = true;
@@ -440,6 +461,9 @@
             + Estante
           </button>
         {/if}
+        <button class="btn btn-secondary btn-sm" on:click={bulkEnrichSelected} disabled={batchLoading} title="Preencher capas e sinopses automaticamente">
+          ✨ Enriquecer
+        </button>
         <button class="btn btn-secondary btn-sm" on:click={bulkSendToKindle} disabled={batchLoading} title="Enviar selecionados para o e-Reader/Kindle">
           Enviar e-Reader
         </button>

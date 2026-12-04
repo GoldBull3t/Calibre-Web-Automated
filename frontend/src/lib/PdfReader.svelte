@@ -5,7 +5,7 @@
   import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
   import { toast } from './toast.js';
   import { isBookCachedOffline, toggleBookOfflineCache } from './offlineBooks.js';
-  import { exportAnnotationsMarkdown } from './exportNotes.js';
+  import { exportAnnotationsMarkdown, exportAnnotationsJSON } from './exportNotes.js';
 
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -196,6 +196,7 @@
           viewport,
         });
         await textLayer.render();
+        applyPdfHighlights(textEl, num);
       } catch {}
     }
   }
@@ -255,6 +256,55 @@
     };
   }
 
+  const PDF_HL_BG = {
+    yellow: 'rgba(250, 204, 21, 0.35)',
+    green:  'rgba(74, 222, 128, 0.35)',
+    blue:   'rgba(96, 165, 250, 0.35)',
+    pink:   'rgba(244, 114, 182, 0.35)',
+  };
+
+  function applyPdfHighlights(textEl, pageNum) {
+    if (!textEl) return;
+    const pageAnns = annotations.filter(a => a.location === `page:${pageNum}` && a.text);
+    const spans = textEl.querySelectorAll('span');
+    spans.forEach(sp => {
+      sp.style.backgroundColor = '';
+      sp.style.borderRadius = '';
+    });
+    if (pageAnns.length === 0) return;
+    spans.forEach(sp => {
+      const sTxt = (sp.textContent || '').trim().toLowerCase();
+      if (sTxt.length < 3) return;
+      for (const ann of pageAnns) {
+        if (ann.text.toLowerCase().includes(sTxt)) {
+          sp.style.backgroundColor = PDF_HL_BG[ann.color] || PDF_HL_BG.yellow;
+          sp.style.borderRadius = '2px';
+          break;
+        }
+      }
+    });
+  }
+
+  let noteSearch = '';
+  let editingAnnId = null;
+  let editingNoteText = '';
+
+  async function updateAnnotation(ann) {
+    try {
+      const res = await fetch(`/api/books/${bookId}/annotations/${ann.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ note: editingNoteText, color: ann.color }),
+      });
+      if (res.ok) {
+        annotations = annotations.map(a => a.id === ann.id ? { ...a, note: editingNoteText } : a);
+        editingAnnId = null;
+        editingNoteText = '';
+        toast.success('Nota atualizada.');
+      }
+    } catch {}
+  }
+
   async function fetchAnnotations() {
     try {
       const res = await fetch(`/api/books/${bookId}/annotations?format=pdf`);
@@ -292,6 +342,8 @@
       if (res.ok) {
         const data = await res.json();
         if (data.annotation) annotations = [data.annotation, ...annotations];
+        applyPdfHighlights(textLeftEl, currentPage);
+        if (twoPage && textRightEl) applyPdfHighlights(textRightEl, currentPage + 1);
         toast.success('Nota guardada na página!');
       } else {
         toast.error('Inicia sessão para guardar notas.');
@@ -309,6 +361,8 @@
       const res = await fetch(`/api/books/${bookId}/annotations/${ann.id}`, { method: 'DELETE' });
       if (res.ok) {
         annotations = annotations.filter(a => a.id !== ann.id);
+        applyPdfHighlights(textLeftEl, currentPage);
+        if (twoPage && textRightEl) applyPdfHighlights(textRightEl, currentPage + 1);
         toast.info('Nota removida.');
       }
     } catch {}
@@ -648,20 +702,42 @@
           {#if annotations.length === 0}
             <p class="empty-hint">Seleciona texto em qualquer página do PDF para guardar uma nota.</p>
           {:else}
-            <div style="padding: 0 12px 8px; display:flex; justify-content:flex-end;">
-              <button type="button" class="pdf-export-btn" on:click={() => exportAnnotationsMarkdown(book?.title, 'pdf', annotations)}>
-                Exportar Notas (.md)
-              </button>
+            <div style="padding: 0 12px 8px; display:flex; flex-direction:column; gap:8px;">
+              <input
+                type="search"
+                bind:value={noteSearch}
+                placeholder="Filtrar notas..."
+                style="width:100%; padding:6px 10px; border-radius:6px; border:1px solid rgba(255,255,255,0.12); background:transparent; color:inherit; font-size:12px;"
+              />
+              <div style="display:flex; justify-content:flex-end; gap:6px;">
+                <button type="button" class="pdf-export-btn" on:click={() => exportAnnotationsMarkdown(book?.title, 'pdf', annotations)}>
+                  Exportar .md
+                </button>
+                <button type="button" class="pdf-export-btn" on:click={() => exportAnnotationsJSON(book?.title, 'pdf', annotations)}>
+                  Exportar .json
+                </button>
+              </div>
             </div>
             <div class="search-results">
-              {#each annotations as ann}
+              {#each annotations.filter(a => !noteSearch.trim() || (a.text + ' ' + (a.note || '')).toLowerCase().includes(noteSearch.toLowerCase())) as ann}
                 <div class="search-hit" style="display:flex; align-items:flex-start; gap:8px;">
-                  <button type="button" style="flex:1; background:transparent; border:none; color:inherit; text-align:left; cursor:pointer; padding:0;" on:click={() => { const p = parseInt((ann.location || '').replace('page:', ''), 10); if (p) goToPage(p); }}>
-                    <div class="hit-chap">Página {(ann.location || '').replace('page:', '')}</div>
-                    <div class="hit-excerpt" style="font-style:italic;">"{ann.text}"</div>
-                    {#if ann.note}<div class="hit-excerpt" style="color:#d97706; margin-top:4px;">{ann.note}</div>{/if}
-                  </button>
-                  <button type="button" style="background:transparent; border:none; color:#94a3b8; cursor:pointer; font-size:16px;" on:click={() => deleteAnnotation(ann)}>×</button>
+                  <div style="flex:1; min-width:0;">
+                    <button type="button" style="width:100%; background:transparent; border:none; color:inherit; text-align:left; cursor:pointer; padding:0;" on:click={() => { const p = parseInt((ann.location || '').replace('page:', ''), 10); if (p) goToPage(p); }}>
+                      <div class="hit-chap">Página {(ann.location || '').replace('page:', '')}</div>
+                      <div class="hit-excerpt" style="font-style:italic;">"{ann.text}"</div>
+                      {#if ann.note && editingAnnId !== ann.id}<div class="hit-excerpt" style="color:#d97706; margin-top:4px;">{ann.note}</div>{/if}
+                    </button>
+                    {#if editingAnnId === ann.id}
+                      <div style="margin-top:6px; display:flex; gap:4px;">
+                        <input type="text" bind:value={editingNoteText} placeholder="Editar nota..." style="flex:1; padding:4px 8px; border-radius:4px; border:1px solid rgba(255,255,255,0.15); background:transparent; color:inherit; font-size:12px;" />
+                        <button type="button" class="pdf-export-btn" on:click={() => updateAnnotation(ann)}>Guardar</button>
+                      </div>
+                    {/if}
+                  </div>
+                  <div style="display:flex; flex-direction:column; gap:2px;">
+                    <button type="button" style="background:transparent; border:none; color:#94a3b8; cursor:pointer; font-size:13px;" title="Editar nota" on:click={() => { editingAnnId = ann.id; editingNoteText = ann.note || ''; }}>✎</button>
+                    <button type="button" style="background:transparent; border:none; color:#94a3b8; cursor:pointer; font-size:16px;" title="Remover" on:click={() => deleteAnnotation(ann)}>×</button>
+                  </div>
                 </div>
               {/each}
             </div>

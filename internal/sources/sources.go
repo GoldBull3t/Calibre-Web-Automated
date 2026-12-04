@@ -224,12 +224,30 @@ type SearchResult struct {
 	Errors  map[string]string `json:"errors,omitempty"`
 }
 
+type ctxLangKey struct{}
+
+// WithLang associa um filtro de idioma ao contexto da pesquisa.
+func WithLang(ctx context.Context, lang string) context.Context {
+	lang = strings.TrimSpace(strings.ToLower(lang))
+	if lang == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, ctxLangKey{}, lang)
+}
+
+func langFromContext(ctx context.Context) string {
+	if v, ok := ctx.Value(ctxLangKey{}).(string); ok {
+		return v
+	}
+	return ""
+}
+
 // Search pesquisa em paralelo nas fontes ativas (ou apenas em onlySource, se indicado).
 func (m *Manager) Search(ctx context.Context, query, onlySource string) SearchResult {
 	if strings.EqualFold(onlySource, "all") {
 		onlySource = ""
 	}
-	cacheKey := onlySource + "|" + strings.ToLower(strings.TrimSpace(query))
+	cacheKey := onlySource + "|" + langFromContext(ctx) + "|" + strings.ToLower(strings.TrimSpace(query))
 	if strings.TrimSpace(query) != "" {
 		m.mu.RLock()
 		if entry, ok := m.searchCache[cacheKey]; ok && time.Now().Before(entry.expiresAt) {
@@ -303,7 +321,7 @@ func (m *Manager) SearchStream(ctx context.Context, query, onlySource string, on
 	if strings.EqualFold(onlySource, "all") {
 		onlySource = ""
 	}
-	cacheKey := onlySource + "|" + strings.ToLower(strings.TrimSpace(query))
+	cacheKey := onlySource + "|" + langFromContext(ctx) + "|" + strings.ToLower(strings.TrimSpace(query))
 	if strings.TrimSpace(query) != "" {
 		m.mu.RLock()
 		if entry, ok := m.searchCache[cacheKey]; ok && time.Now().Before(entry.expiresAt) {

@@ -16,7 +16,9 @@ import (
 
 	"github.com/crocodilestick/calibre-web-go/internal/auth"
 	"github.com/crocodilestick/calibre-web-go/internal/database"
+	"github.com/crocodilestick/calibre-web-go/internal/events"
 	"github.com/crocodilestick/calibre-web-go/internal/formats"
+	"github.com/crocodilestick/calibre-web-go/internal/mail"
 	"github.com/crocodilestick/calibre-web-go/internal/metadata"
 	"github.com/crocodilestick/calibre-web-go/internal/updater"
 	"github.com/flosch/pongo2/v6"
@@ -906,6 +908,55 @@ func (h *Handler) APISaveSMTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
+}
+
+// APITestSMTP envia um email de teste usando a configuração SMTP atual.
+func (h *Handler) APITestSMTP(w http.ResponseWriter, r *http.Request) {
+	u, ok := h.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Recipient string `json:"recipient"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 8*1024)).Decode(&req)
+
+	cur, err := h.db.GetSMTPSettings(r.Context())
+	if err != nil || cur == nil || cur.Server == "" {
+		writeJSONError(w, http.StatusBadRequest, "Guarda primeiro as definições do servidor SMTP.")
+		return
+	}
+	to := strings.TrimSpace(req.Recipient)
+	if to == "" {
+		to = strings.TrimSpace(u.Email)
+	}
+	if to == "" {
+		to = strings.TrimSpace(cur.From)
+	}
+	if err := mail.SendTestEmail(mail.SMTPSettings{
+		Server:   cur.Server,
+		Port:     cur.Port,
+		UseSSL:   cur.UseSSL,
+		Login:    cur.Login,
+		Password: cur.Password,
+		From:     cur.From,
+	}, to); err != nil {
+		writeJSONError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "message": "Email de teste enviado para " + to})
+}
+
+// APIAdminLogs devolve as últimas linhas de log do servidor em memória.
+func (h *Handler) APIAdminLogs(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"lines": events.GetLogBuffer().Lines(),
+	})
 }
 
 // APIAdminTasks devolve o estado consolidado das tarefas em background (Fila de Transferências, Quarentena e Serviços).

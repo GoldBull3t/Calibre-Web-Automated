@@ -26,6 +26,7 @@ import (
 )
 
 func main() {
+	log.SetOutput(io.MultiWriter(os.Stderr, events.GetLogBuffer()))
 	// Restrição de Memória configurável (padrão 256MB para evitar GC thrashing em cargas concorrentes)
 	memMB := int64(256)
 	if v, err := strconv.ParseInt(getEnv("CWA_MEM_LIMIT_MB", "256"), 10, 64); err == nil && v >= 32 {
@@ -449,6 +450,8 @@ func main() {
 	mux.HandleFunc("DELETE /api/admin/users/{id}", h.APIDeleteAdminUser)
 	mux.HandleFunc("GET /api/admin/smtp", h.APIGetSMTP)
 	mux.HandleFunc("POST /api/admin/smtp", h.APISaveSMTP)
+	mux.HandleFunc("POST /api/admin/smtp/test", h.APITestSMTP)
+	mux.HandleFunc("GET /api/admin/logs", h.APIAdminLogs)
 	mux.HandleFunc("GET /api/admin/tasks", h.APIAdminTasks)
 	mux.HandleFunc("POST /api/admin/plugins/upload", h.PluginsUpload)
 	mux.HandleFunc("POST /api/admin/plugins/toggle/{filename}", h.PluginsToggle)

@@ -95,7 +95,8 @@ func (h *Handler) SourcesSearch(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, "pesquisa demasiado curta", http.StatusBadRequest)
 		return
 	}
-	res := h.sourcesMgr.Search(r.Context(), q, r.URL.Query().Get("source"))
+	ctx := sources.WithLang(r.Context(), r.URL.Query().Get("lang"))
+	res := h.sourcesMgr.Search(ctx, q, r.URL.Query().Get("source"))
 	for i := range res.Results {
 		res.Results[i].InLibrary = h.db.HasBookTitle(r.Context(), res.Results[i].Title)
 	}
@@ -125,7 +126,8 @@ func (h *Handler) SourcesSearchStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
-	h.sourcesMgr.SearchStream(r.Context(), q, r.URL.Query().Get("source"), func(providerID string, results []sources.Result, err error) {
+	ctx := sources.WithLang(r.Context(), r.URL.Query().Get("lang"))
+	h.sourcesMgr.SearchStream(ctx, q, r.URL.Query().Get("source"), func(providerID string, results []sources.Result, err error) {
 		for i := range results {
 			results[i].InLibrary = h.db.HasBookTitle(r.Context(), results[i].Title)
 		}

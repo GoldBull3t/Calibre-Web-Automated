@@ -294,6 +294,9 @@
     if (selectedSource) {
       params.set('source', selectedSource);
     }
+    if (selectedLang) {
+      params.set('lang', selectedLang);
+    }
 
     if (typeof EventSource !== 'undefined') {
       try {
@@ -602,7 +605,7 @@
           </div>
 
           <div class="search-select-wrap" style="max-width: 160px;">
-            <select class="form-control cwa-select" bind:value={selectedLang} on:change={() => { if (!searched) loadBrowse(browseFeed, false); }}>
+            <select class="form-control cwa-select" bind:value={selectedLang} on:change={() => { if (searched) executeSearch(); else loadBrowse(browseFeed, false); }}>
               <option value="">Todos os Idiomas</option>
               <option value="portuguese">Português</option>
               <option value="english">Inglês</option>

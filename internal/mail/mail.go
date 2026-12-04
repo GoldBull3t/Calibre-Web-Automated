@@ -175,3 +175,91 @@ func SendBookEmail(cfg SMTPSettings, recipient, subject, bookFilePath, attachmen
 	}
 	return w.Close()
 }
+
+// SendTestEmail envia um email simples de diagnóstico para validar a configuração SMTP.
+func SendTestEmail(cfg SMTPSettings, recipient string) error {
+	if cfg.Server == "" || cfg.Port == 0 {
+		return errors.New("servidor SMTP não configurado nas definições")
+	}
+	if recipient == "" {
+		return errors.New("endereço de email de destino é obrigatório")
+	}
+	from := cfg.From
+	if from == "" {
+		from = cfg.Login
+	}
+	if from == "" {
+		from = "calibre-web@localhost"
+	}
+	rawMsg := []byte(fmt.Sprintf(
+		"From: %s\r\nTo: %s\r\nSubject: Teste SMTP - Calibre-Web Automated\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nLigação SMTP verificada com sucesso!\r\n",
+		from, recipient,
+	))
+	addr := fmt.Sprintf("%s:%d", cfg.Server, cfg.Port)
+	var auth smtp.Auth
+	if cfg.Login != "" && cfg.Password != "" {
+		auth = smtp.PlainAuth("", cfg.Login, cfg.Password, cfg.Server)
+	}
+	if cfg.UseSSL == 1 {
+		conn, err := tls.Dial("tcp", addr, &tls.Config{ServerName: cfg.Server})
+		if err != nil {
+			return fmt.Errorf("falha SSL/TLS: %w", err)
+		}
+		defer conn.Close()
+		c, err := smtp.NewClient(conn, cfg.Server)
+		if err != nil {
+			return err
+		}
+		defer c.Close()
+		if auth != nil {
+			if err := c.Auth(auth); err != nil {
+				return fmt.Errorf("falha na autenticação SMTP: %w", err)
+			}
+		}
+		if err := c.Mail(from); err != nil {
+			return err
+		}
+		if err := c.Rcpt(recipient); err != nil {
+			return err
+		}
+		w, err := c.Data()
+		if err != nil {
+			return err
+		}
+		if _, err := w.Write(rawMsg); err != nil {
+			_ = w.Close()
+			return err
+		}
+		return w.Close()
+	}
+	c, err := smtp.Dial(addr)
+	if err != nil {
+		return fmt.Errorf("falha ao conectar ao servidor SMTP: %w", err)
+	}
+	defer c.Close()
+	if ok, _ := c.Extension("STARTTLS"); ok {
+		if err := c.StartTLS(&tls.Config{ServerName: cfg.Server}); err != nil {
+			return fmt.Errorf("falha no STARTTLS: %w", err)
+		}
+	}
+	if auth != nil {
+		if err := c.Auth(auth); err != nil {
+			return fmt.Errorf("falha na autenticação SMTP: %w", err)
+		}
+	}
+	if err := c.Mail(from); err != nil {
+		return err
+	}
+	if err := c.Rcpt(recipient); err != nil {
+		return err
+	}
+	w, err := c.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write(rawMsg); err != nil {
+		_ = w.Close()
+		return err
+	}
+	return w.Close()
+}

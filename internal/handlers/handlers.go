@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/crocodilestick/calibre-web-go/internal/auth"
+	"github.com/crocodilestick/calibre-web-go/internal/backup"
 	"github.com/crocodilestick/calibre-web-go/internal/cache"
 	"github.com/crocodilestick/calibre-web-go/internal/database"
 	"github.com/crocodilestick/calibre-web-go/internal/mam"
@@ -377,11 +378,31 @@ func (h *Handler) SetSPA(s *spa.Handler) {
 	h.spa = s
 }
 
-// StartBackgroundAutomations inicia a ponte Telegram e o scheduler automático da Lista de Desejos.
+// StartBackgroundAutomations inicia a ponte Telegram, wishlist automática e backups diários.
 func (h *Handler) StartBackgroundAutomations(ctx context.Context) {
 	if h.telegram != nil {
 		h.telegram.Start(ctx)
 	}
+	go func() {
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				bDir := filepath.Join(h.libraryDir, "backups")
+				if name, err := backup.CreateBackup(h.libraryDir, bDir); err == nil {
+					log.Printf("[Backup] Backup automático criado: %s", name)
+					if list, lErr := backup.ListBackups(bDir); lErr == nil && len(list) > 7 {
+						for _, old := range list[7:] {
+							_ = os.Remove(filepath.Join(bDir, old.Filename))
+						}
+					}
+				}
+			}
+		}
+	}()
 	go func() {
 		select {
 		case <-ctx.Done():
