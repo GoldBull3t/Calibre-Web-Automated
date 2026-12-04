@@ -102,7 +102,7 @@ func NewManager(configPath string) *Manager {
 		cfg:       map[string]map[string]string{},
 		client:    &http.Client{Timeout: 60 * time.Second, Jar: jar},
 	}
-	for _, p := range []Provider{openLibrary{}, gutenberg{}, internetArchive{}} {
+	for _, p := range []Provider{openLibrary{}, gutenberg{}, internetArchive{}, doab{}, opdsExternal{}, prowlarr{}} {
 		m.providers[p.ID()] = p
 	}
 	if b, err := os.ReadFile(configPath); err == nil {
@@ -275,37 +275,7 @@ func (m *Manager) Search(ctx context.Context, query, onlySource string) SearchRe
 		}(j)
 	}
 	wg.Wait()
-	scoreResult := func(r Result) int {
-		sc := 0
-		fmtLower := strings.ToLower(r.Format)
-		if strings.Contains(fmtLower, "epub") {
-			sc += 10
-		} else if strings.Contains(fmtLower, "azw") || strings.Contains(fmtLower, "mobi") {
-			sc += 6
-		} else if strings.Contains(fmtLower, "pdf") {
-			sc += 3
-		}
-		if r.Cover != "" {
-			sc += 3
-		}
-		if r.Author != "" {
-			sc += 2
-		}
-		if r.Size != "" {
-			sc += 1
-		}
-		if r.Source == "zlibrary" {
-			sc += 2
-		}
-		return sc
-	}
-	sort.SliceStable(res.Results, func(i, k int) bool {
-		si, sk := scoreResult(res.Results[i]), scoreResult(res.Results[k])
-		if si != sk {
-			return si > sk
-		}
-		return res.Results[i].Source < res.Results[k].Source
-	})
+	sortResults(res.Results, query)
 	if strings.TrimSpace(query) != "" && (len(res.Results) > 0 || len(res.Errors) == 0) {
 		m.mu.Lock()
 		if m.searchCache == nil {
@@ -384,6 +354,7 @@ func (m *Manager) SearchStream(ctx context.Context, query, onlySource string, on
 		}(j)
 	}
 	wg.Wait()
+	sortResults(res.Results, query)
 	if strings.TrimSpace(query) != "" && (len(res.Results) > 0 || len(res.Errors) == 0) {
 		m.mu.Lock()
 		if m.searchCache == nil {
@@ -395,6 +366,73 @@ func (m *Manager) SearchStream(ctx context.Context, query, onlySource string, on
 		}
 		m.mu.Unlock()
 	}
+}
+
+func sortResults(results []Result, query string) {
+	qLower := strings.ToLower(strings.TrimSpace(query))
+	var wordRe *regexp.Regexp
+	if qLower != "" {
+		wordRe = regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(qLower) + `\b`)
+	}
+	tokens := strings.Fields(qLower)
+
+	scoreResult := func(r Result) int {
+		sc := 0
+		titleLower := strings.ToLower(r.Title)
+		authorLower := strings.ToLower(r.Author)
+
+		if qLower != "" {
+			if titleLower == qLower {
+				sc += 120
+			} else if strings.HasPrefix(titleLower, qLower) {
+				sc += 90
+			} else if wordRe != nil && wordRe.MatchString(titleLower) {
+				sc += 65
+			} else if strings.Contains(titleLower, qLower) {
+				sc += 25
+			} else if strings.Contains(authorLower, qLower) {
+				sc += 15
+			} else {
+				matched := false
+				for _, tok := range tokens {
+					if len(tok) >= 2 && (strings.Contains(titleLower, tok) || strings.Contains(authorLower, tok)) {
+						sc += 10
+						matched = true
+					}
+				}
+				if !matched {
+					sc -= 50
+				}
+			}
+		}
+
+		fmtLower := strings.ToLower(r.Format)
+		if strings.Contains(fmtLower, "epub") {
+			sc += 10
+		} else if strings.Contains(fmtLower, "azw") || strings.Contains(fmtLower, "mobi") {
+			sc += 6
+		} else if strings.Contains(fmtLower, "pdf") {
+			sc += 3
+		}
+		if r.Cover != "" {
+			sc += 3
+		}
+		if r.Author != "" {
+			sc += 2
+		}
+		if r.Size != "" {
+			sc += 1
+		}
+		return sc
+	}
+
+	sort.SliceStable(results, func(i, k int) bool {
+		si, sk := scoreResult(results[i]), scoreResult(results[k])
+		if si != sk {
+			return si > sk
+		}
+		return results[i].Source < results[k].Source
+	})
 }
 
 var unsafeName = regexp.MustCompile(`[^\w.\- ()\[\]]+`)

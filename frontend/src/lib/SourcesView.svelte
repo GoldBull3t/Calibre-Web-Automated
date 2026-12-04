@@ -406,14 +406,40 @@
     return s ? s.name : id;
   }
 
-  $: filteredResults = results.filter(r => {
-    if (selectedFormat === 'all') return true;
+  function scoreResultRelevance(r, qRaw) {
+    const q = (qRaw || '').trim().toLowerCase();
+    const title = (r.title || '').toLowerCase();
+    const author = (r.author || '').toLowerCase();
+    let sc = 0;
+    if (q) {
+      const esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const wordRe = new RegExp(`\\b${esc}\\b`, 'i');
+      if (title === q) sc += 120;
+      else if (title.startsWith(q)) sc += 90;
+      else if (wordRe.test(title)) sc += 65;
+      else if (title.includes(q)) sc += 25;
+      else if (author.includes(q)) sc += 15;
+      else sc -= 50;
+    }
     const fmt = (r.format || '').toLowerCase();
-    if (selectedFormat === 'epub') return fmt.includes('epub');
-    if (selectedFormat === 'pdf') return fmt.includes('pdf');
-    if (selectedFormat === 'mobi') return fmt.includes('mobi') || fmt.includes('azw');
-    return true;
-  });
+    if (fmt.includes('epub')) sc += 10;
+    else if (fmt.includes('pdf')) sc += 3;
+    if (r.cover) sc += 3;
+    if (r.author) sc += 2;
+    return sc;
+  }
+
+  $: filteredResults = results
+    .filter(r => {
+      if (selectedFormat === 'all') return true;
+      const fmt = (r.format || '').toLowerCase();
+      if (selectedFormat === 'epub') return fmt.includes('epub');
+      if (selectedFormat === 'pdf') return fmt.includes('pdf');
+      if (selectedFormat === 'mobi') return fmt.includes('mobi') || fmt.includes('azw');
+      return true;
+    })
+    .slice()
+    .sort((a, b) => scoreResultRelevance(b, query) - scoreResultRelevance(a, query));
 
   $: activeCount = sources.filter(s => s.configured && s.enabled).length;
 </script>

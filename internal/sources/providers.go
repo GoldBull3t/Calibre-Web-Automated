@@ -3,7 +3,9 @@ package sources
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"html"
@@ -11,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -636,7 +639,9 @@ func (internetArchive) Fields() []Field                   { return nil }
 func (internetArchive) Configured(map[string]string) bool { return true }
 
 func (internetArchive) Search(ctx context.Context, c *http.Client, _ map[string]string, q string) ([]Result, error) {
-	u := "https://archive.org/advancedsearch.php?q=" + url.QueryEscape("("+q+") AND mediatype:texts AND format:(\"EPUB\" OR \"Text PDF\") AND NOT collection:inlibrary") +
+	safeQ := strings.ReplaceAll(q, `"`, ` `)
+	iaQuery := fmt.Sprintf(`(title:("%s")^5 OR creator:("%s")^3 OR (%s)) AND mediatype:texts AND format:("EPUB" OR "Text PDF") AND NOT collection:inlibrary`, safeQ, safeQ, safeQ)
+	u := "https://archive.org/advancedsearch.php?q=" + url.QueryEscape(iaQuery) +
 		"&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=description&fl[]=year&fl[]=language&rows=20&page=1&output=json"
 	var r struct {
 		Response struct {
@@ -727,4 +732,407 @@ func (internetArchive) Resolve(ctx context.Context, c *http.Client, _ map[string
 func (internetArchive) Test(ctx context.Context, c *http.Client, _ map[string]string) error {
 	_, err := doReq(ctx, c, http.MethodGet, "https://archive.org/advancedsearch.php?q=mediatype:texts&rows=1&output=json", nil, nil)
 	return err
+}
+
+// ---------------------------------------------------------------------------
+// DOAB — Directory of Open Access Books (API pública JSON; sem chave)
+// ---------------------------------------------------------------------------
+
+type doab struct{}
+
+func (doab) ID() string   { return "doab" }
+func (doab) Name() string { return "DOAB (Open Access)" }
+func (doab) Description() string {
+	return "Livros académicos e técnicos de acesso aberto (PDF/EPUB gratuitos, sem bloqueios)."
+}
+func (doab) Fields() []Field                   { return nil }
+func (doab) Configured(map[string]string) bool { return true }
+
+func (doab) Search(ctx context.Context, c *http.Client, _ map[string]string, q string) ([]Result, error) {
+	u := "https://directory.doabooks.org/rest/search?query=" + url.QueryEscape(q) + "&limit=15&expand=metadata,bitstreams"
+	var items []struct {
+		Handle   string `json:"handle"`
+		Name     string `json:"name"`
+		Metadata []struct {
+			Key   string `json:"key"`
+			Value string `json:"value"`
+		} `json:"metadata"`
+		Bitstreams []struct {
+			Name         string `json:"name"`
+			RetrieveLink string `json:"retrieveLink"`
+			SizeBytes    int64  `json:"sizeBytes"`
+			MimeType     string `json:"mimeType"`
+		} `json:"bitstreams"`
+	}
+	if err := getJSON(ctx, c, u, nil, &items); err != nil {
+		return nil, err
+	}
+	var out []Result
+	for _, it := range items {
+		var dlLink, dlName, dlFmt, dlSize string
+		for _, bs := range it.Bitstreams {
+			low := strings.ToLower(bs.Name + " " + bs.MimeType)
+			if strings.Contains(low, "epub") || strings.Contains(low, "pdf") {
+				if bs.RetrieveLink != "" {
+					dlLink = "https://directory.doabooks.org" + bs.RetrieveLink
+					dlName = bs.Name
+					if strings.Contains(low, "epub") {
+						dlFmt = "EPUB"
+					} else {
+						dlFmt = "PDF"
+					}
+					if bs.SizeBytes > 0 {
+						dlSize = fmt.Sprintf("%.1f MB", float64(bs.SizeBytes)/1024/1024)
+					}
+					if dlFmt == "EPUB" {
+						break
+					}
+				}
+			}
+		}
+		if dlLink == "" {
+			continue
+		}
+		var author, year, lang, desc string
+		for _, m := range it.Metadata {
+			switch m.Key {
+			case "dc.contributor.author", "dc.contributor.editor":
+				if author == "" {
+					author = m.Value
+				}
+			case "dc.date.issued":
+				if year == "" && len(m.Value) >= 4 {
+					year = m.Value[:4]
+				}
+			case "dc.language.iso":
+				if lang == "" {
+					lang = strings.ToUpper(m.Value)
+				}
+			case "dc.description.abstract":
+				if desc == "" {
+					desc = truncateDesc(m.Value, 300)
+				}
+			}
+		}
+		payload, _ := json.Marshal(map[string]string{"url": dlLink, "name": dlName})
+		out = append(out, Result{
+			Source:      "doab",
+			ID:          base64.RawURLEncoding.EncodeToString(payload),
+			Title:       it.Name,
+			Author:      author,
+			Year:        year,
+			Format:      dlFmt,
+			Size:        dlSize,
+			Language:    lang,
+			Description: desc,
+			URL:         "https://directory.doabooks.org/handle/" + it.Handle,
+		})
+	}
+	return out, nil
+}
+
+func (doab) Resolve(_ context.Context, _ *http.Client, _ map[string]string, id string) (*Download, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(id)
+	if err != nil {
+		return nil, errors.New("identificador DOAB inválido")
+	}
+	var info struct {
+		URL  string `json:"url"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(raw, &info); err != nil || info.URL == "" {
+		return nil, errors.New("link DOAB inválido")
+	}
+	return &Download{URL: info.URL, Filename: info.Name}, nil
+}
+
+func (doab) Test(ctx context.Context, c *http.Client, _ map[string]string) error {
+	_, err := doReq(ctx, c, http.MethodGet, "https://directory.doabooks.org/rest/search?query=science&limit=1", nil, nil)
+	return err
+}
+
+// ---------------------------------------------------------------------------
+// Catálogo OPDS Externo (qualquer servidor OPDS público ou com Basic Auth)
+// ---------------------------------------------------------------------------
+
+type opdsExternal struct{}
+
+func (opdsExternal) ID() string   { return "opds_ext" }
+func (opdsExternal) Name() string { return "Catálogo OPDS Externo" }
+func (opdsExternal) Description() string {
+	return "Pesquisa e descarrega livros de qualquer catálogo OPDS 1.2 (Calibre-Web, Kavita, Komga, feeds públicos)."
+}
+func (opdsExternal) Fields() []Field {
+	return []Field{
+		{Key: "base_url", Label: "URL de Pesquisa OPDS (ex: https://site/opds/search?query={q})"},
+		{Key: "username", Label: "Utilizador (opcional)"},
+		{Key: "password", Label: "Palavra-passe (opcional)", Secret: true},
+	}
+}
+func (opdsExternal) Configured(cfg map[string]string) bool {
+	return strings.TrimSpace(cfg["base_url"]) != ""
+}
+
+func opdsBasicHeaders(cfg map[string]string) map[string]string {
+	h := map[string]string{"Accept": "application/atom+xml,application/xml,text/xml"}
+	u := strings.TrimSpace(cfg["username"])
+	p := cfg["password"]
+	if u != "" {
+		h["Authorization"] = "Basic " + base64.StdEncoding.EncodeToString([]byte(u+":"+p))
+	}
+	return h
+}
+
+func (opdsExternal) Search(ctx context.Context, c *http.Client, cfg map[string]string, q string) ([]Result, error) {
+	tpl := strings.TrimSpace(cfg["base_url"])
+	if tpl == "" {
+		return nil, nil
+	}
+	var searchURL string
+	if strings.Contains(tpl, "{q}") {
+		searchURL = strings.ReplaceAll(tpl, "{q}", url.QueryEscape(q))
+	} else if strings.Contains(tpl, "?") {
+		searchURL = tpl + "&query=" + url.QueryEscape(q)
+	} else {
+		searchURL = strings.TrimRight(tpl, "/") + "/search?query=" + url.QueryEscape(q)
+	}
+	body, err := doReq(ctx, c, http.MethodGet, searchURL, nil, opdsBasicHeaders(cfg))
+	if err != nil {
+		return nil, err
+	}
+	var feed struct {
+		Entries []struct {
+			Title   string `xml:"title"`
+			Summary string `xml:"summary"`
+			Content string `xml:"content"`
+			Authors []struct {
+				Name string `xml:"name"`
+			} `xml:"author"`
+			Links []struct {
+				Rel  string `xml:"rel,attr"`
+				Href string `xml:"href,attr"`
+				Type string `xml:"type,attr"`
+			} `xml:"link"`
+		} `xml:"entry"`
+	}
+	if err := xml.Unmarshal(body, &feed); err != nil {
+		return nil, fmt.Errorf("feed OPDS inválido: %w", err)
+	}
+	baseParsed, _ := url.Parse(searchURL)
+	var out []Result
+	for _, e := range feed.Entries {
+		var dlHref, dlFmt, coverHref, altHref string
+		for _, l := range e.Links {
+			abs := l.Href
+			if baseParsed != nil {
+				if ref, err := url.Parse(l.Href); err == nil {
+					abs = baseParsed.ResolveReference(ref).String()
+				}
+			}
+			lowRel := strings.ToLower(l.Rel)
+			lowType := strings.ToLower(l.Type)
+			if strings.Contains(lowRel, "acquisition") {
+				if strings.Contains(lowType, "epub") {
+					dlHref = abs
+					dlFmt = "EPUB"
+				} else if strings.Contains(lowType, "pdf") && dlFmt != "EPUB" {
+					dlHref = abs
+					dlFmt = "PDF"
+				} else if dlHref == "" {
+					dlHref = abs
+					dlFmt = "EBOOK"
+				}
+			} else if strings.Contains(lowRel, "image") || strings.Contains(lowRel, "thumbnail") {
+				if coverHref == "" {
+					coverHref = abs
+				}
+			} else if lowRel == "alternate" && altHref == "" {
+				altHref = abs
+			}
+		}
+		if dlHref == "" {
+			continue
+		}
+		var author string
+		if len(e.Authors) > 0 {
+			author = e.Authors[0].Name
+		}
+		desc := e.Summary
+		if desc == "" {
+			desc = e.Content
+		}
+		out = append(out, Result{
+			Source:      "opds_ext",
+			ID:          base64.RawURLEncoding.EncodeToString([]byte(dlHref)),
+			Title:       strings.TrimSpace(e.Title),
+			Author:      strings.TrimSpace(author),
+			Format:      dlFmt,
+			Description: truncateDesc(desc, 300),
+			Cover:       coverHref,
+			URL:         altHref,
+		})
+	}
+	return out, nil
+}
+
+func (opdsExternal) Resolve(_ context.Context, _ *http.Client, cfg map[string]string, id string) (*Download, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(id)
+	if err != nil || len(raw) == 0 {
+		return nil, errors.New("link OPDS inválido")
+	}
+	hdr := http.Header{}
+	if u := strings.TrimSpace(cfg["username"]); u != "" {
+		hdr.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(u+":"+cfg["password"])))
+	}
+	return &Download{URL: string(raw), Header: hdr}, nil
+}
+
+func (opdsExternal) Test(ctx context.Context, c *http.Client, cfg map[string]string) error {
+	if !((opdsExternal{}).Configured(cfg)) {
+		return errors.New("URL do catálogo OPDS é obrigatório")
+	}
+	_, err := (opdsExternal{}).Search(ctx, c, cfg, "test")
+	return err
+}
+
+// ---------------------------------------------------------------------------
+// Prowlarr / Jackett API (Indexers self-hosted)
+// ---------------------------------------------------------------------------
+
+type prowlarr struct{}
+
+func (prowlarr) ID() string   { return "prowlarr" }
+func (prowlarr) Name() string { return "Prowlarr (Indexers)" }
+func (prowlarr) Description() string {
+	return "Pesquisa e envia downloads através do teu servidor Prowlarr self-hosted (sem Cloudflare)."
+}
+func (prowlarr) Fields() []Field {
+	return []Field{
+		{Key: "base_url", Label: "URL do Prowlarr (ex: http://localhost:9696)"},
+		{Key: "api_key", Label: "API Key do Prowlarr", Secret: true},
+		{Key: "categories", Label: "Categorias (padrão: 7000,7020)", Default: "7000,7020"},
+	}
+}
+func (prowlarr) Configured(cfg map[string]string) bool {
+	return strings.TrimSpace(cfg["base_url"]) != "" && strings.TrimSpace(cfg["api_key"]) != ""
+}
+
+func (prowlarr) Search(ctx context.Context, c *http.Client, cfg map[string]string, q string) ([]Result, error) {
+	base := strings.TrimRight(strings.TrimSpace(cfg["base_url"]), "/")
+	apiKey := strings.TrimSpace(cfg["api_key"])
+	if base == "" || apiKey == "" {
+		return nil, nil
+	}
+	cats := strings.TrimSpace(cfg["categories"])
+	if cats == "" {
+		cats = "7000,7020"
+	}
+	params := url.Values{"query": {q}, "type": {"search"}}
+	for _, cat := range strings.Split(cats, ",") {
+		cat = strings.TrimSpace(cat)
+		if cat != "" {
+			params.Add("categories", cat)
+		}
+	}
+	u := base + "/api/v1/search?" + params.Encode()
+	b, err := doReq(ctx, c, http.MethodGet, u, nil, map[string]string{"X-Api-Key": apiKey})
+	if err != nil {
+		return nil, err
+	}
+	var items []struct {
+		GUID        string `json:"guid"`
+		IndexerID   int    `json:"indexerId"`
+		Indexer     string `json:"indexer"`
+		Title       string `json:"title"`
+		Size        int64  `json:"size"`
+		DownloadURL string `json:"downloadUrl"`
+		InfoURL     string `json:"infoUrl"`
+	}
+	if err := json.Unmarshal(b, &items); err != nil {
+		return nil, err
+	}
+	var out []Result
+	for i, it := range items {
+		if i >= 25 {
+			break
+		}
+		low := strings.ToLower(it.Title)
+		fmtTag := "EBOOK"
+		switch {
+		case strings.Contains(low, "epub"):
+			fmtTag = "EPUB"
+		case strings.Contains(low, "pdf"):
+			fmtTag = "PDF"
+		case strings.Contains(low, "mobi"):
+			fmtTag = "MOBI"
+		case strings.Contains(low, "azw3"):
+			fmtTag = "AZW3"
+		}
+		var sizeStr string
+		if it.Size > 0 {
+			sizeStr = fmt.Sprintf("%.1f MB", float64(it.Size)/1024/1024)
+		}
+		payload, _ := json.Marshal(map[string]any{
+			"guid":       it.GUID,
+			"indexerId":  it.IndexerID,
+			"download":   it.DownloadURL,
+		})
+		out = append(out, Result{
+			Source:      "prowlarr",
+			ID:          base64.RawURLEncoding.EncodeToString(payload),
+			Title:       it.Title,
+			Author:      it.Indexer,
+			Format:      fmtTag,
+			Size:        sizeStr,
+			URL:         it.InfoURL,
+		})
+	}
+	return out, nil
+}
+
+func (prowlarr) Resolve(ctx context.Context, c *http.Client, cfg map[string]string, id string) (*Download, error) {
+	base := strings.TrimRight(strings.TrimSpace(cfg["base_url"]), "/")
+	apiKey := strings.TrimSpace(cfg["api_key"])
+	raw, err := base64.RawURLEncoding.DecodeString(id)
+	if err != nil {
+		return nil, errors.New("identificador Prowlarr inválido")
+	}
+	var info struct {
+		GUID      string `json:"guid"`
+		IndexerID int    `json:"indexerId"`
+		Download  string `json:"download"`
+	}
+	if err := json.Unmarshal(raw, &info); err != nil {
+		return nil, err
+	}
+	lowDL := strings.ToLower(info.Download)
+	if info.Download != "" && (strings.HasSuffix(lowDL, ".epub") || strings.HasSuffix(lowDL, ".pdf") || strings.HasSuffix(lowDL, ".mobi")) {
+		return &Download{URL: info.Download, Header: http.Header{"X-Api-Key": {apiKey}}}, nil
+	}
+	// Caso contrário (torrent/nzb), envia para o cliente de downloads configurado no Prowlarr
+	grabBody, _ := json.Marshal(map[string]any{
+		"guid":      info.GUID,
+		"indexerId": info.IndexerID,
+	})
+	_, err = doReq(ctx, c, http.MethodPost, base+"/api/v1/search", bytes.NewReader(grabBody), map[string]string{
+		"X-Api-Key":    apiKey,
+		"Content-Type": "application/json",
+	})
+	if err != nil {
+		return nil, fmt.Errorf("falha ao enviar para o Prowlarr: %w", err)
+	}
+	return nil, errors.New("enviado para o cliente de downloads do Prowlarr (aguarda conclusão no teu cliente)")
+}
+
+func (prowlarr) Test(ctx context.Context, c *http.Client, cfg map[string]string) error {
+	base := strings.TrimRight(strings.TrimSpace(cfg["base_url"]), "/")
+	apiKey := strings.TrimSpace(cfg["api_key"])
+	if base == "" || apiKey == "" {
+		return errors.New("URL base e API Key do Prowlarr são obrigatórios")
+	}
+	_, err := doReq(ctx, c, http.MethodGet, base+"/api/v1/indexer", nil, map[string]string{"X-Api-Key": apiKey})
+	if err != nil {
+		return fmt.Errorf("falha ao ligar ao Prowlarr: %w (status %s)", err, strconv.Itoa(0))
+	}
+	return nil
 }
