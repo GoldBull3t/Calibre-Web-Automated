@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -85,11 +86,12 @@ type Manager struct {
 
 // NewManager cria o gestor; configPath é o ficheiro JSON onde a configuração é guardada.
 func NewManager(configPath string) *Manager {
+	jar, _ := cookiejar.New(nil)
 	m := &Manager{
 		path:      configPath,
 		providers: map[string]Provider{},
 		cfg:       map[string]map[string]string{},
-		client:    &http.Client{Timeout: 60 * time.Second},
+		client:    &http.Client{Timeout: 60 * time.Second, Jar: jar},
 	}
 	for _, p := range []Provider{zLibrary{}, annasArchive{}, gutenberg{}} {
 		m.providers[p.ID()] = p

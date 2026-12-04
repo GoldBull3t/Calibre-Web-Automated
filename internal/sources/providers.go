@@ -15,7 +15,16 @@ import (
 	"time"
 )
 
-const userAgent = "Mozilla/5.0 (compatible; CalibreWebGo/1.0)"
+const userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+func checkAntiBotHTML(b []byte, domain string) error {
+	trimmed := strings.TrimSpace(string(b))
+	lower := strings.ToLower(trimmed)
+	if strings.Contains(lower, "diamwall") || strings.Contains(lower, "verifying your browser") || strings.Contains(lower, "just a moment") || strings.HasPrefix(lower, "<!doctype") || strings.HasPrefix(lower, "<html") {
+		return fmt.Errorf("o domínio %s devolveu uma verificação anti-bot (DiamWall/Cloudflare). Usa o teu domínio pessoal da Z-Library (obtido após login no browser) e os cookies remix_userid / remix_userkey", domain)
+	}
+	return nil
+}
 
 func doReq(ctx context.Context, c *http.Client, method, u string, body io.Reader, hdr map[string]string) ([]byte, error) {
 	var bodyBytes []byte
@@ -50,6 +59,9 @@ func doReq(ctx context.Context, c *http.Client, method, u string, body io.Reader
 		}
 		resp, err := c.Do(req)
 		if err != nil {
+			if strings.Contains(err.Error(), "stopped after 10 redirects") {
+				return nil, fmt.Errorf("loop de redirecionamento/anti-bot em %s (usa o teu domínio pessoal direto da Z-Library em vez do portal público)", u)
+			}
 			lastErr = err
 			continue
 		}
@@ -440,6 +452,9 @@ func (zLibrary) Search(ctx context.Context, c *http.Client, cfg map[string]strin
 	if lastErr != nil {
 		return nil, lastErr
 	}
+	if err := checkAntiBotHTML(b, mirrors[0]); err != nil {
+		return nil, err
+	}
 	var r struct {
 		Success int    `json:"success"`
 		Error   string `json:"error"`
@@ -524,6 +539,9 @@ func (zLibrary) Test(ctx context.Context, c *http.Client, cfg map[string]string)
 	b, err := doReq(ctx, c, http.MethodPost, strings.TrimRight(cfg["base_url"], "/")+"/eapi/book/search", strings.NewReader(form.Encode()), h)
 	if err != nil {
 		return fmt.Errorf("falha ao contactar domínio Z-Library: %w", err)
+	}
+	if err := checkAntiBotHTML(b, cfg["base_url"]); err != nil {
+		return err
 	}
 	var r struct {
 		Success int    `json:"success"`

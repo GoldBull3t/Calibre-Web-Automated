@@ -47,12 +47,18 @@ func (m *Manager) ZLibraryLogin(ctx context.Context, baseURL, email, password st
 
 	resp, err := m.client.Do(req)
 	if err != nil {
+		if strings.Contains(err.Error(), "stopped after 10 redirects") {
+			return fmt.Errorf("o domínio %s está em loop de redirecionamento anti-bot (DiamWall). Faz login no browser e usa o teu domínio pessoal + cookies remix_userid / remix_userkey", base)
+		}
 		return err
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
+		return err
+	}
+	if err := checkAntiBotHTML(body, base); err != nil {
 		return err
 	}
 

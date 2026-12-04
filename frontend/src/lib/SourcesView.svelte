@@ -744,7 +744,7 @@
 
                   {#if s.id === 'zlibrary'}
                     <div class="cwa-hint-box">
-                      <strong>Z-Library Credentials:</strong> Log in to your personal domain, press F12 &gt; Application/Storage &gt; Cookies, and copy the <code>remix_userid</code> and <code>remix_userkey</code> values.
+                      <strong>Credenciais Z-Library:</strong> Domínios públicos como <code>z-library.sk</code> usam proteção anti-bot (DiamWall). Entra primeiro no browser, copia o teu <strong>domínio pessoal</strong> (URL após login) e os cookies <code>remix_userid</code> e <code>remix_userkey</code> (F12 &gt; Application/Storage &gt; Cookies), ou usa o Login Direto acima com o teu domínio pessoal.
                     </div>
                   {/if}
 
