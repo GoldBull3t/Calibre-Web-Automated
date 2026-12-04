@@ -90,6 +90,7 @@ func (tb *TelegramBridge) SaveConfig(enabled bool, botToken string, allowedChatI
 func (tb *TelegramBridge) Start(ctx context.Context) {
 	go func() {
 		var offset int64
+		var clearedWebhookFor string
 		for {
 			select {
 			case <-ctx.Done():
@@ -115,12 +116,20 @@ func (tb *TelegramBridge) Start(ctx context.Context) {
 				}
 			}
 
+			if clearedWebhookFor != tok {
+				_ = tb.deleteWebhook(ctx, tok)
+				clearedWebhookFor = tok
+			}
+
 			tb.mu.Lock()
 			tb.running = true
 			tb.mu.Unlock()
 
 			nextOffset, err := tb.pollOnce(ctx, tok, allowedChat, offset)
 			if err != nil {
+				if strings.Contains(strings.ToLower(err.Error()), "webhook") {
+					_ = tb.deleteWebhook(ctx, tok)
+				}
 				tb.mu.Lock()
 				tb.lastError = err.Error()
 				tb.mu.Unlock()
@@ -131,9 +140,27 @@ func (tb *TelegramBridge) Start(ctx context.Context) {
 				}
 				continue
 			}
+			tb.mu.Lock()
+			tb.lastError = ""
+			tb.mu.Unlock()
 			offset = nextOffset
 		}
 	}()
+}
+
+func (tb *TelegramBridge) deleteWebhook(ctx context.Context, token string) error {
+	u := fmt.Sprintf("https://api.telegram.org/bot%s/deleteWebhook", url.PathEscape(token))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := tb.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	return nil
 }
 
 func (tb *TelegramBridge) pollOnce(ctx context.Context, token string, allowedChatID, offset int64) (int64, error) {
