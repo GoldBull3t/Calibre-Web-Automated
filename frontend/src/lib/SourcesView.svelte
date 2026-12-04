@@ -413,11 +413,12 @@
     let sc = 0;
     if (q) {
       const esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const wordRe = new RegExp(`\\b${esc}\\b`, 'i');
+      const numeric = /^\d+$/.test(q);
+      const wordRe = numeric ? new RegExp(`(^|[^0-9])${esc}([^0-9]|$)`) : new RegExp(`\\b${esc}\\b`, 'i');
       if (title === q) sc += 120;
-      else if (title.startsWith(q)) sc += 90;
+      else if (title.startsWith(q) && !(numeric && /^\d/.test(title.slice(q.length)))) sc += 90;
       else if (wordRe.test(title)) sc += 65;
-      else if (title.includes(q)) sc += 25;
+      else if (title.includes(q)) sc += numeric ? -40 : 25;
       else if (author.includes(q)) sc += 15;
       else sc -= 50;
     }

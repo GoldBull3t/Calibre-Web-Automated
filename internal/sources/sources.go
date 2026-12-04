@@ -102,7 +102,7 @@ func NewManager(configPath string) *Manager {
 		cfg:       map[string]map[string]string{},
 		client:    &http.Client{Timeout: 60 * time.Second, Jar: jar},
 	}
-	for _, p := range []Provider{openLibrary{}, gutenberg{}, internetArchive{}, doab{}, opdsExternal{}, prowlarr{}} {
+	for _, p := range []Provider{openLibrary{}, gutenberg{}, internetArchive{}, opdsExternal{}, prowlarr{}} {
 		m.providers[p.ID()] = p
 	}
 	if b, err := os.ReadFile(configPath); err == nil {
@@ -375,6 +375,11 @@ func sortResults(results []Result, query string) {
 		wordRe = regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(qLower) + `\b`)
 	}
 	tokens := strings.Fields(qLower)
+	numericQuery := qLower != "" && regexp.MustCompile(`^\d+$`).MatchString(qLower)
+	if numericQuery {
+		// número isolado: não pode estar colado a outros dígitos (ex.: "1950")
+		wordRe = regexp.MustCompile(`(^|[^0-9])` + regexp.QuoteMeta(qLower) + `([^0-9]|$)`)
+	}
 
 	scoreResult := func(r Result) int {
 		sc := 0
@@ -384,12 +389,17 @@ func sortResults(results []Result, query string) {
 		if qLower != "" {
 			if titleLower == qLower {
 				sc += 120
-			} else if strings.HasPrefix(titleLower, qLower) {
+			} else if strings.HasPrefix(titleLower, qLower) && !(numericQuery && len(titleLower) > len(qLower) && titleLower[len(qLower)] >= '0' && titleLower[len(qLower)] <= '9') {
 				sc += 90
 			} else if wordRe != nil && wordRe.MatchString(titleLower) {
 				sc += 65
 			} else if strings.Contains(titleLower, qLower) {
-				sc += 25
+				// "50" dentro de "1950" não é uma correspondência real
+				if numericQuery {
+					sc -= 40
+				} else {
+					sc += 25
+				}
 			} else if strings.Contains(authorLower, qLower) {
 				sc += 15
 			} else {

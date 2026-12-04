@@ -158,9 +158,21 @@ func (openLibrary) Search(ctx context.Context, c *http.Client, _ map[string]stri
 			Languages   []string `json:"language"`
 		} `json:"docs"`
 	}
-	u := "https://openlibrary.org/search.json?has_fulltext=true&limit=25&fields=title,author_name,first_publish_year,ia,cover_i,ebook_access,subject,language&q=" + url.QueryEscape(q)
+	base := "https://openlibrary.org/search.json?has_fulltext=true&limit=25&fields=title,author_name,first_publish_year,ia,cover_i,ebook_access,subject,language"
+	// A Open Library devolve HTTP 422 para pesquisas genéricas curtas/numéricas (ex.: "50") no parâmetro q;
+	// nesses casos pesquisa-se pelo título.
+	useTitle := len([]rune(strings.TrimSpace(q))) < 3 || regexp.MustCompile(`^\d+$`).MatchString(strings.TrimSpace(q))
+	u := base + "&q=" + url.QueryEscape(q)
+	if useTitle {
+		u = base + "&title=" + url.QueryEscape(q)
+	}
 	if err := getJSON(ctx, c, u, nil, &r); err != nil {
-		return nil, err
+		if useTitle || !strings.Contains(err.Error(), "HTTP 422") {
+			return nil, err
+		}
+		if err2 := getJSON(ctx, c, base+"&title="+url.QueryEscape(q), nil, &r); err2 != nil {
+			return nil, err2
+		}
 	}
 	var out []Result
 	for _, d := range r.Docs {
@@ -731,123 +743,6 @@ func (internetArchive) Resolve(ctx context.Context, c *http.Client, _ map[string
 
 func (internetArchive) Test(ctx context.Context, c *http.Client, _ map[string]string) error {
 	_, err := doReq(ctx, c, http.MethodGet, "https://archive.org/advancedsearch.php?q=mediatype:texts&rows=1&output=json", nil, nil)
-	return err
-}
-
-// ---------------------------------------------------------------------------
-// DOAB — Directory of Open Access Books (API pública JSON; sem chave)
-// ---------------------------------------------------------------------------
-
-type doab struct{}
-
-func (doab) ID() string   { return "doab" }
-func (doab) Name() string { return "DOAB (Open Access)" }
-func (doab) Description() string {
-	return "Livros académicos e técnicos de acesso aberto (PDF/EPUB gratuitos, sem bloqueios)."
-}
-func (doab) Fields() []Field                   { return nil }
-func (doab) Configured(map[string]string) bool { return true }
-
-func (doab) Search(ctx context.Context, c *http.Client, _ map[string]string, q string) ([]Result, error) {
-	u := "https://directory.doabooks.org/rest/search?query=" + url.QueryEscape(q) + "&limit=15&expand=metadata,bitstreams"
-	var items []struct {
-		Handle   string `json:"handle"`
-		Name     string `json:"name"`
-		Metadata []struct {
-			Key   string `json:"key"`
-			Value string `json:"value"`
-		} `json:"metadata"`
-		Bitstreams []struct {
-			Name         string `json:"name"`
-			RetrieveLink string `json:"retrieveLink"`
-			SizeBytes    int64  `json:"sizeBytes"`
-			MimeType     string `json:"mimeType"`
-		} `json:"bitstreams"`
-	}
-	if err := getJSON(ctx, c, u, nil, &items); err != nil {
-		return nil, err
-	}
-	var out []Result
-	for _, it := range items {
-		var dlLink, dlName, dlFmt, dlSize string
-		for _, bs := range it.Bitstreams {
-			low := strings.ToLower(bs.Name + " " + bs.MimeType)
-			if strings.Contains(low, "epub") || strings.Contains(low, "pdf") {
-				if bs.RetrieveLink != "" {
-					dlLink = "https://directory.doabooks.org" + bs.RetrieveLink
-					dlName = bs.Name
-					if strings.Contains(low, "epub") {
-						dlFmt = "EPUB"
-					} else {
-						dlFmt = "PDF"
-					}
-					if bs.SizeBytes > 0 {
-						dlSize = fmt.Sprintf("%.1f MB", float64(bs.SizeBytes)/1024/1024)
-					}
-					if dlFmt == "EPUB" {
-						break
-					}
-				}
-			}
-		}
-		if dlLink == "" {
-			continue
-		}
-		var author, year, lang, desc string
-		for _, m := range it.Metadata {
-			switch m.Key {
-			case "dc.contributor.author", "dc.contributor.editor":
-				if author == "" {
-					author = m.Value
-				}
-			case "dc.date.issued":
-				if year == "" && len(m.Value) >= 4 {
-					year = m.Value[:4]
-				}
-			case "dc.language.iso":
-				if lang == "" {
-					lang = strings.ToUpper(m.Value)
-				}
-			case "dc.description.abstract":
-				if desc == "" {
-					desc = truncateDesc(m.Value, 300)
-				}
-			}
-		}
-		payload, _ := json.Marshal(map[string]string{"url": dlLink, "name": dlName})
-		out = append(out, Result{
-			Source:      "doab",
-			ID:          base64.RawURLEncoding.EncodeToString(payload),
-			Title:       it.Name,
-			Author:      author,
-			Year:        year,
-			Format:      dlFmt,
-			Size:        dlSize,
-			Language:    lang,
-			Description: desc,
-			URL:         "https://directory.doabooks.org/handle/" + it.Handle,
-		})
-	}
-	return out, nil
-}
-
-func (doab) Resolve(_ context.Context, _ *http.Client, _ map[string]string, id string) (*Download, error) {
-	raw, err := base64.RawURLEncoding.DecodeString(id)
-	if err != nil {
-		return nil, errors.New("identificador DOAB inválido")
-	}
-	var info struct {
-		URL  string `json:"url"`
-		Name string `json:"name"`
-	}
-	if err := json.Unmarshal(raw, &info); err != nil || info.URL == "" {
-		return nil, errors.New("link DOAB inválido")
-	}
-	return &Download{URL: info.URL, Filename: info.Name}, nil
-}
-
-func (doab) Test(ctx context.Context, c *http.Client, _ map[string]string) error {
-	_, err := doReq(ctx, c, http.MethodGet, "https://directory.doabooks.org/rest/search?query=science&limit=1", nil, nil)
 	return err
 }
 
