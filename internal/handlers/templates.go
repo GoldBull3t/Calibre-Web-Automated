@@ -1506,7 +1506,7 @@ const shelfEditHTML = `<!DOCTYPE html>
 const loginHTML = `<!DOCTYPE html>
 <html lang="pt">
 <head>
-    <title>Calibre-Web Automated — Entrar</title>
+    <title>Calibre-Web Automated — {% if isRegister %}Criar Conta{% else %}Entrar{% endif %}</title>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="shortcut icon" href="/static/favicon.ico">
@@ -1656,6 +1656,26 @@ const loginHTML = `<!DOCTYPE html>
         justify-content: center;
       }
       .btn-alt:hover { border-color: var(--accent); color: var(--accent); }
+      .auth-switch {
+        margin-top: 18px;
+        text-align: center;
+        font-size: 13px;
+        color: var(--muted);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .auth-switch a {
+        color: var(--accent);
+        text-decoration: none;
+        font-weight: 600;
+      }
+      .auth-switch a:hover { text-decoration: underline; }
+      .auth-back {
+        color: var(--muted) !important;
+        font-weight: 400 !important;
+        font-size: 12px;
+      }
     </style>
 </head>
 <body>
@@ -1666,26 +1686,27 @@ const loginHTML = `<!DOCTYPE html>
             <p>{% if isRegister %}Criar conta de leitura{% else %}Entrar na tua biblioteca{% endif %}</p>
         </div>
 
-        {% if error %}
-        <div class="alert-err">{{ error }}</div>
-        {% endif %}
+        <div class="alert-err" id="auth-error" {% if !error %}style="display:none"{% endif %}>{{ error }}</div>
 
         <form method="POST" action="{% if isRegister %}/register{% else %}/login{% endif %}">
+            {% if next %}
+            <input type="hidden" name="next" value="{{ next }}">
+            {% endif %}
             <div class="field">
-                <label for="username">Utilizador</label>
-                <input type="text" id="username" name="username" value="{{ username }}" placeholder="Nome de utilizador" required autofocus>
+                <label for="username">{% if isRegister %}Utilizador{% else %}Utilizador ou Email{% endif %}</label>
+                <input type="text" id="username" name="username" value="{{ username }}" placeholder="{% if isRegister %}Nome de utilizador{% else %}Nome de utilizador ou email{% endif %}" required autofocus>
             </div>
 
             {% if isRegister %}
             <div class="field">
                 <label for="email">Email</label>
-                <input type="email" id="email" name="email" placeholder="email@exemplo.com">
+                <input type="email" id="email" name="email" value="{{ email }}" placeholder="email@exemplo.com" required>
             </div>
             {% endif %}
 
             <div class="field">
                 <label for="password">Palavra-passe</label>
-                <input type="password" id="password" name="password" placeholder="Palavra-passe" required>
+                <input type="password" id="password" name="password" placeholder="Palavra-passe" {% if isRegister %}minlength="6"{% endif %} required>
             </div>
 
             {% if !isRegister %}
@@ -1704,14 +1725,32 @@ const loginHTML = `<!DOCTYPE html>
             <a href="/auth/oidc/login" class="btn-alt">Entrar com SSO / OIDC</a>
         </div>
         {% endif %}
+
+        <div class="auth-switch">
+            {% if isRegister %}
+            <span>Já tens conta? <a href="/login{% if next %}?next={{ next|urlencode }}{% endif %}">Entrar</a></span>
+            {% else %}
+            <span>Não tens conta? <a href="/register{% if next %}?next={{ next|urlencode }}{% endif %}">Criar conta</a></span>
+            {% endif %}
+            <a href="/" class="auth-back">← Voltar à biblioteca</a>
+        </div>
     </main>
     <script>
       var pkBtn = document.getElementById('btn-passkey');
+      var errBox = document.getElementById('auth-error');
+      var showErr = function(msg) {
+        if (!errBox) return;
+        errBox.textContent = msg;
+        errBox.style.display = 'block';
+      };
       if (pkBtn && window.PublicKeyCredential) {
         pkBtn.addEventListener('click', async function() {
           try {
             var optRes = await fetch('/api/auth/passkey/login/options');
-            if (!optRes.ok) return;
+            if (!optRes.ok) {
+              showErr('Não foi possível iniciar autenticação por Passkey.');
+              return;
+            }
             var opts = await optRes.json();
             var toBuf = function(b64) {
               var s = atob(b64.replace(/-/g, '+').replace(/_/g, '/'));
@@ -1739,8 +1778,17 @@ const loginHTML = `<!DOCTYPE html>
                 signature: toB64(cred.response.signature)
               })
             });
-            if (verRes.ok) window.location.href = '/';
-          } catch (e) {}
+            if (verRes.ok) {
+              window.location.href = '/';
+            } else {
+              var data = await verRes.json().catch(function() { return {}; });
+              showErr(data.error || 'Falha na autenticação por Passkey.');
+            }
+          } catch (e) {
+            if (e && e.name !== 'AbortError' && e.name !== 'NotAllowedError') {
+              showErr('Erro ao autenticar com Passkey.');
+            }
+          }
         });
       } else if (pkBtn) {
         pkBtn.style.display = 'none';

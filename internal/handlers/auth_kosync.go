@@ -14,40 +14,77 @@ import (
 	"github.com/flosch/pongo2/v6"
 )
 
+func safeNextURL(next string) string {
+	next = strings.TrimSpace(next)
+	if next == "" || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") {
+		return "/"
+	}
+	return next
+}
+
 // Login renderiza a tela de autenticação original em GET e autentica em POST.
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
+	nextURL := safeNextURL(r.URL.Query().Get("next"))
 	if r.Method == http.MethodGet {
+		if h.AuthenticatedUser(r) != nil {
+			http.Redirect(w, r, nextURL, http.StatusSeeOther)
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = h.loginTpl.ExecuteWriter(pongo2.Context{}, w)
+		ctx := pongo2.Context{}
+		if nextURL != "/" {
+			ctx["next"] = nextURL
+		}
+		_ = h.loginTpl.ExecuteWriter(ctx, w)
 		return
 	}
 
 	_ = r.ParseForm()
+	if formNext := r.FormValue("next"); formNext != "" {
+		nextURL = safeNextURL(formNext)
+	}
 	username := strings.TrimSpace(r.FormValue("username"))
 	if username == "" {
 		username = strings.TrimSpace(r.FormValue("name"))
 	}
 	password := r.FormValue("password")
 
-	user, err := h.db.GetUserByName(r.Context(), username)
-	if err != nil || !auth.CheckPassword(user.PasswordHash, password) {
+	var user *database.User
+	var err error
+	if username != "" && !strings.EqualFold(username, "Guest") {
+		user, err = h.db.GetUserByName(r.Context(), username)
+		if (err != nil || user == nil) && strings.Contains(username, "@") {
+			user, err = h.db.GetUserByEmail(r.Context(), username)
+		}
+	}
+	if err != nil || user == nil || !auth.CheckPassword(user.PasswordHash, password) {
 		if r.Header.Get("X-Requested-With") == "XMLHttpRequest" {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
-			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "message": "Invalid username or password"})
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "message": "Utilizador ou palavra-passe inválidos."})
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = h.loginTpl.ExecuteWriter(pongo2.Context{
-			"error":    "Invalid username or password.",
+		w.WriteHeader(http.StatusUnauthorized)
+		ctx := pongo2.Context{
+			"error":    "Utilizador ou palavra-passe inválidos.",
 			"username": username,
-		}, w)
+		}
+		if nextURL != "/" {
+			ctx["next"] = nextURL
+		}
+		_ = h.loginTpl.ExecuteWriter(ctx, w)
 		return
 	}
 
 	sessionKey, err := auth.GenerateSessionKey()
-	if err == nil {
-		_ = h.db.CreateUserSession(r.Context(), user.ID, sessionKey)
+	if err != nil {
+		http.Error(w, "Erro interno ao gerar sessão", http.StatusInternalServerError)
+		return
+	}
+	if err := h.db.CreateUserSession(r.Context(), user.ID, sessionKey); err != nil {
+		http.Error(w, "Erro interno ao guardar sessão", http.StatusInternalServerError)
+		return
 	}
 
 	maxAge := 30 * 24 * 3600
@@ -61,41 +98,155 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		MaxAge:   maxAge,
 		HttpOnly: true,
+		Secure:   isHTTPSRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 
 	if r.Header.Get("X-Requested-With") == "XMLHttpRequest" {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "redirect": nextURL})
 		return
 	}
 
-	http.Redirect(w, r, "/", http.StatusFound)
+	http.Redirect(w, r, nextURL, http.StatusFound)
 }
 
 // Logout encerra a sessão e redireciona para a tela inicial.
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
-	if cookie, err := r.Cookie("session"); err == nil && cookie.Value != "" {
-		_ = h.db.DeleteUserSession(r.Context(), cookie.Value)
+	secure := isHTTPSRequest(r)
+	for _, cookieName := range []string{"session", "session_key"} {
+		if cookie, err := r.Cookie(cookieName); err == nil && cookie.Value != "" {
+			_ = h.db.DeleteUserSession(r.Context(), cookie.Value)
+		}
+		http.SetCookie(w, &http.Cookie{
+			Name:     cookieName,
+			Value:    "",
+			Path:     "/",
+			MaxAge:   -1,
+			HttpOnly: true,
+			Secure:   secure,
+			SameSite: http.SameSiteLaxMode,
+		})
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name:     "session",
-		Value:    "",
-		Path:     "/",
-		MaxAge:   -1,
-		HttpOnly: true,
-	})
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
-// Register renderiza a página de registro.
+// Register renderiza a página de registro em GET e cria a conta em POST.
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
+	nextURL := safeNextURL(r.URL.Query().Get("next"))
 	if r.Method == http.MethodGet {
+		if h.AuthenticatedUser(r) != nil {
+			http.Redirect(w, r, nextURL, http.StatusSeeOther)
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = h.loginTpl.ExecuteWriter(pongo2.Context{"isRegister": true}, w)
+		ctx := pongo2.Context{"isRegister": true}
+		if nextURL != "/" {
+			ctx["next"] = nextURL
+		}
+		_ = h.loginTpl.ExecuteWriter(ctx, w)
 		return
 	}
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
+
+	_ = r.ParseForm()
+	if formNext := r.FormValue("next"); formNext != "" {
+		nextURL = safeNextURL(formNext)
+	}
+	username := strings.TrimSpace(r.FormValue("username"))
+	if username == "" {
+		username = strings.TrimSpace(r.FormValue("name"))
+	}
+	email := strings.TrimSpace(r.FormValue("email"))
+	password := r.FormValue("password")
+
+	renderErr := func(status int, msg string) {
+		if r.Header.Get("X-Requested-With") == "XMLHttpRequest" || strings.Contains(r.Header.Get("Accept"), "application/json") {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "message": msg})
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(status)
+		ctx := pongo2.Context{
+			"isRegister": true,
+			"error":      msg,
+			"username":   username,
+			"email":      email,
+		}
+		if nextURL != "/" {
+			ctx["next"] = nextURL
+		}
+		_ = h.loginTpl.ExecuteWriter(ctx, w)
+	}
+
+	if len(username) < 2 {
+		renderErr(http.StatusBadRequest, "Indica um nome de utilizador com pelo menos 2 caracteres.")
+		return
+	}
+	if strings.EqualFold(username, "Guest") || strings.EqualFold(username, "all") {
+		renderErr(http.StatusBadRequest, "Este nome de utilizador é reservado.")
+		return
+	}
+	if email == "" || !strings.Contains(email, "@") || !strings.Contains(email, ".") {
+		renderErr(http.StatusBadRequest, "Indica um endereço de email válido.")
+		return
+	}
+	if len(password) < 6 {
+		renderErr(http.StatusBadRequest, "A palavra-passe deve ter pelo menos 6 caracteres.")
+		return
+	}
+
+	if existing, err := h.db.GetUserByName(r.Context(), username); err == nil && existing != nil {
+		renderErr(http.StatusConflict, "Este nome de utilizador já existe.")
+		return
+	}
+	if existing, err := h.db.GetUserByEmail(r.Context(), email); err == nil && existing != nil {
+		renderErr(http.StatusConflict, "Este endereço de email já está registado.")
+		return
+	}
+
+	pwdHash, err := auth.HashPassword(password)
+	if err != nil {
+		renderErr(http.StatusInternalServerError, "Erro interno ao processar a palavra-passe.")
+		return
+	}
+
+	role := auth.RoleViewer | auth.RoleDownload | auth.RoleEditShelfs | auth.RolePasswd
+	userID, err := h.db.CreateUser(r.Context(), username, email, pwdHash, role)
+	if err != nil {
+		renderErr(http.StatusBadRequest, "Não foi possível criar a conta. Verifica se o utilizador ou email já existem.")
+		return
+	}
+
+	sessionKey, err := auth.GenerateSessionKey()
+	if err != nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	if err := h.db.CreateUserSession(r.Context(), userID, sessionKey); err != nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     "session",
+		Value:    sessionKey,
+		Path:     "/",
+		MaxAge:   30 * 24 * 3600,
+		HttpOnly: true,
+		Secure:   isHTTPSRequest(r),
+		SameSite: http.SameSiteLaxMode,
+	})
+
+	if r.Header.Get("X-Requested-With") == "XMLHttpRequest" || strings.Contains(r.Header.Get("Accept"), "application/json") {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "redirect": nextURL})
+		return
+	}
+
+	http.Redirect(w, r, nextURL, http.StatusFound)
 }
 
 // Profile entrega a página de perfil do utilizador ou processa alterações.

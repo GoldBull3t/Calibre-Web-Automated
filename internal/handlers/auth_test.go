@@ -595,4 +595,107 @@ func TestOAuthLoginFlow(t *testing.T) {
 	}
 }
 
+func TestRegisterLoginByEmailLogoutAndAPICurrentUser(t *testing.T) {
+	_, h, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	// 1. /api/me sem sessão (mesmo com AuthMiddleware injetando Guest) deve retornar 401
+	mw := h.AuthMiddleware(http.HandlerFunc(h.APICurrentUser))
+	reqMeAnon := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	wMeAnon := httptest.NewRecorder()
+	mw.ServeHTTP(wMeAnon, reqMeAnon)
+	if wMeAnon.Code != http.StatusUnauthorized {
+		t.Fatalf("APICurrentUser sem sessão deveria retornar 401, obteve %d", wMeAnon.Code)
+	}
+
+	// 2. Registo inválido (email em falta / senha curta) deve falhar com 400
+	badForm := url.Values{
+		"username": {"novoleitor"},
+		"email":    {""},
+		"password": {"123"},
+	}
+	reqBadReg := httptest.NewRequest(http.MethodPost, "/register", strings.NewReader(badForm.Encode()))
+	reqBadReg.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	wBadReg := httptest.NewRecorder()
+	h.Register(wBadReg, reqBadReg)
+	if wBadReg.Code != http.StatusBadRequest {
+		t.Fatalf("Register inválido esperava 400, obteve %d", wBadReg.Code)
+	}
+
+	// 3. Registo válido deve criar utilizador, sessão e redirecionar (302)
+	regForm := url.Values{
+		"username": {"novoleitor"},
+		"email":    {"novoleitor@example.com"},
+		"password": {"segredo123"},
+	}
+	reqReg := httptest.NewRequest(http.MethodPost, "/register", strings.NewReader(regForm.Encode()))
+	reqReg.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	wReg := httptest.NewRecorder()
+	h.Register(wReg, reqReg)
+	if wReg.Code != http.StatusFound {
+		t.Fatalf("Register válido esperava redirect 302, obteve %d", wReg.Code)
+	}
+
+	var sessionCookie *http.Cookie
+	for _, c := range wReg.Result().Cookies() {
+		if c.Name == "session" && c.Value != "" {
+			sessionCookie = c
+			break
+		}
+	}
+	if sessionCookie == nil {
+		t.Fatal("Cookie de sessão não emitido após Register válido")
+	}
+
+	// 4. /api/me com o cookie emitido pelo Register deve retornar 200 com o novo utilizador
+	reqMeAuth := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	reqMeAuth.AddCookie(sessionCookie)
+	wMeAuth := httptest.NewRecorder()
+	mw.ServeHTTP(wMeAuth, reqMeAuth)
+	if wMeAuth.Code != http.StatusOK || !strings.Contains(wMeAuth.Body.String(), `"novoleitor"`) {
+		t.Fatalf("APICurrentUser após registo esperava 200 com novoleitor, obteve %d: %s", wMeAuth.Code, wMeAuth.Body.String())
+	}
+
+	// 5. Registo duplicado deve falhar com 409 Conflict
+	reqDup := httptest.NewRequest(http.MethodPost, "/register", strings.NewReader(regForm.Encode()))
+	reqDup.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	wDup := httptest.NewRecorder()
+	h.Register(wDup, reqDup)
+	if wDup.Code != http.StatusConflict {
+		t.Fatalf("Register duplicado esperava 409, obteve %d", wDup.Code)
+	}
+
+	// 6. Login usando o email do novo utilizador deve funcionar
+	loginEmailForm := url.Values{
+		"username": {"novoleitor@example.com"},
+		"password": {"segredo123"},
+	}
+	reqLoginEmail := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(loginEmailForm.Encode()))
+	reqLoginEmail.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	wLoginEmail := httptest.NewRecorder()
+	h.Login(wLoginEmail, reqLoginEmail)
+	if wLoginEmail.Code != http.StatusFound {
+		t.Fatalf("Login por email esperava 302, obteve %d", wLoginEmail.Code)
+	}
+
+	// 7. Logout deve limpar tanto session como session_key
+	reqLogout := httptest.NewRequest(http.MethodGet, "/logout", nil)
+	reqLogout.AddCookie(sessionCookie)
+	reqLogout.AddCookie(&http.Cookie{Name: "session_key", Value: sessionCookie.Value})
+	wLogout := httptest.NewRecorder()
+	h.Logout(wLogout, reqLogout)
+	if wLogout.Code != http.StatusSeeOther {
+		t.Fatalf("Logout esperava 303, obteve %d", wLogout.Code)
+	}
+
+	reqMeAfterLogout := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	reqMeAfterLogout.AddCookie(sessionCookie)
+	wMeAfterLogout := httptest.NewRecorder()
+	mw.ServeHTTP(wMeAfterLogout, reqMeAfterLogout)
+	if wMeAfterLogout.Code != http.StatusUnauthorized {
+		t.Fatalf("APICurrentUser após Logout deveria retornar 401, obteve %d", wMeAfterLogout.Code)
+	}
+}
+
+
 

@@ -45,8 +45,17 @@ self.addEventListener('fetch', event => {
   const req = event.request;
   const url = new URL(req.url);
 
-  // Apenas gere requisições GET do mesmo host
-  if (req.method !== 'GET' || url.origin !== self.location.origin) {
+  // Apenas gere requisições GET do mesmo host (ignora rotas de autenticação)
+  if (
+    req.method !== 'GET' ||
+    url.origin !== self.location.origin ||
+    url.pathname === '/login' ||
+    url.pathname === '/register' ||
+    url.pathname === '/logout' ||
+    url.pathname.startsWith('/auth/') ||
+    url.pathname.startsWith('/login/') ||
+    url.pathname.startsWith('/oauth/')
+  ) {
     return;
   }
 

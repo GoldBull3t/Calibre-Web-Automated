@@ -571,7 +571,7 @@ func (h *Handler) OIDCCallback(w http.ResponseWriter, r *http.Request) {
 // APICurrentUser retorna os dados do utilizador autenticado no formato JSON
 func (h *Handler) APICurrentUser(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	u := h.CurrentUser(r)
+	u := h.AuthenticatedUser(r)
 	if u == nil {
 		w.WriteHeader(http.StatusUnauthorized)
 		_ = json.NewEncoder(w).Encode(map[string]any{"authenticated": false})
