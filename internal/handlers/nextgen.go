@@ -81,6 +81,7 @@ func (h *Handler) ReaderSaveProgress(w http.ResponseWriter, r *http.Request) {
 		Progress   string  `json:"progress"`
 		Percentage float64 `json:"percentage"`
 		Device     string  `json:"device"`
+		Format     string  `json:"format"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -109,7 +110,19 @@ func (h *Handler) ReaderSaveProgress(w http.ResponseWriter, r *http.Request) {
 	if req.Percentage >= 99.0 {
 		_ = h.db.BulkSetReadStatus(r.Context(), u.ID, []int64{bookID}, true)
 	}
-	_ = h.db.SaveBookmark(r.Context(), u.ID, bookID, "EPUB", req.Progress)
+	fmtName := strings.ToUpper(strings.TrimSpace(req.Format))
+	if fmtName == "" {
+		lowDev := strings.ToLower(req.Device)
+		switch {
+		case strings.Contains(lowDev, "pdf"):
+			fmtName = "PDF"
+		case strings.Contains(lowDev, "comic"):
+			fmtName = "CBZ"
+		default:
+			fmtName = "EPUB"
+		}
+	}
+	_ = h.db.SaveBookmark(r.Context(), u.ID, bookID, fmtName, req.Progress)
 
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"status":    "success",
@@ -514,6 +527,9 @@ func (h *Handler) APIGetBook(w http.ResponseWriter, r *http.Request) {
 	if err != nil || b == nil {
 		http.Error(w, `{"error":"Livro não encontrado"}`, http.StatusNotFound)
 		return
+	}
+	if u := h.CurrentUser(r); u != nil {
+		b.ShelfIDs = h.db.GetBookShelfIDs(r.Context(), u.ID, id)
 	}
 
 	_ = json.NewEncoder(w).Encode(b)

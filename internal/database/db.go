@@ -2414,6 +2414,30 @@ func (d *DB) DeleteUser(ctx context.Context, userID int64) error {
 	return err
 }
 
+// GetBookShelfIDs devolve os IDs das estantes visíveis para o utilizador onde o livro está incluído.
+func (d *DB) GetBookShelfIDs(ctx context.Context, userID, bookID int64) []int64 {
+	if d.appPool == nil || bookID <= 0 {
+		return nil
+	}
+	rows, err := d.appPool.QueryContext(ctx, `
+		SELECT bsl.shelf FROM book_shelf_link bsl
+		JOIN shelf s ON s.id = bsl.shelf
+		WHERE bsl.book_id = ? AND (s.is_public = 1 OR s.user_id = ?)
+	`, bookID, userID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var sid int64
+		if err := rows.Scan(&sid); err == nil {
+			ids = append(ids, sid)
+		}
+	}
+	return ids
+}
+
 // DeleteQuarantineItem remove um registo da tabela cwa_quarantine.
 func (d *DB) DeleteQuarantineItem(ctx context.Context, id string) error {
 	if d.appPool == nil || strings.TrimSpace(id) == "" {

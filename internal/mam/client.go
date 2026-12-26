@@ -91,7 +91,7 @@ func (c *Client) GetAccountInfo(ctx context.Context) (*AccountInfo, error) {
 	}
 
 	req.Header.Set("User-Agent", "Calibre-Web-Automated/2026.5")
-	req.Header.Set("Cookie", fmt.Sprintf("mam_id=%s", c.mamID))
+	req.Header.Set("Cookie", fmt.Sprintf("mam_id=%s", c.getMamID()))
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -166,7 +166,7 @@ func (c *Client) Search(ctx context.Context, query string, limit int) ([]Torrent
 	}
 
 	req.Header.Set("User-Agent", "Calibre-Web-Automated/2026.5")
-	req.Header.Set("Cookie", fmt.Sprintf("mam_id=%s", c.mamID))
+	req.Header.Set("Cookie", fmt.Sprintf("mam_id=%s", c.getMamID()))
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {

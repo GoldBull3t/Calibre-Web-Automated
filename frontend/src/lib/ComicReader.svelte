@@ -52,6 +52,7 @@
             progress: `page:${page}`,
             percentage: pct,
             device: 'Web Reader (Comic)',
+            format,
           }),
         });
       } catch {}

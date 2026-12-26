@@ -108,11 +108,20 @@ func SendBookEmail(cfg SMTPSettings, recipient, subject, bookFilePath, attachmen
 
 	addr := fmt.Sprintf("%s:%d", cfg.Server, cfg.Port)
 	rawMsg := []byte(msg.String())
+	return sendSMTPMessage(cfg, addr, from, recipient, rawMsg)
+}
 
-	// Conexão direta SSL/TLS (porta 465 ou UseSSL == 1)
-	if cfg.UseSSL == 1 || cfg.Port == 465 {
+func sendSMTPMessage(cfg SMTPSettings, addr, from, recipient string, rawMsg []byte) error {
+	var auth smtp.Auth
+	if cfg.Login != "" && cfg.Password != "" {
+		auth = smtp.PlainAuth("", cfg.Login, cfg.Password, cfg.Server)
+	}
+
+	// UseSSL == 2: SSL Direto (porta 465); UseSSL == 1: STARTTLS (porta 587); UseSSL == 0: Sem encriptação
+	useDirectSSL := cfg.UseSSL == 2 || (cfg.UseSSL != 0 && cfg.Port == 465)
+	if useDirectSSL {
 		tlsConfig := &tls.Config{
-			ServerName: cfg.Server,
+			ServerName:         cfg.Server,
 			InsecureSkipVerify: false,
 		}
 		conn, err := tls.Dial("tcp", addr, tlsConfig)
@@ -127,13 +136,11 @@ func SendBookEmail(cfg SMTPSettings, recipient, subject, bookFilePath, attachmen
 		}
 		defer c.Close()
 
-		if cfg.Login != "" && cfg.Password != "" {
-			auth := smtp.PlainAuth("", cfg.Login, cfg.Password, cfg.Server)
+		if auth != nil {
 			if err := c.Auth(auth); err != nil {
 				return fmt.Errorf("falha de autenticação SMTP: %w", err)
 			}
 		}
-
 		if err := c.Mail(from); err != nil {
 			return err
 		}
@@ -151,23 +158,17 @@ func SendBookEmail(cfg SMTPSettings, recipient, subject, bookFilePath, attachmen
 		return w.Close()
 	}
 
-	// Conexão padrão STARTTLS ou texto simples
-	var auth smtp.Auth
-	if cfg.Login != "" && cfg.Password != "" {
-		auth = smtp.PlainAuth("", cfg.Login, cfg.Password, cfg.Server)
-	}
-
 	c, err := smtp.Dial(addr)
 	if err != nil {
 		return fmt.Errorf("falha ao conectar ao servidor SMTP: %w", err)
 	}
 	defer c.Close()
 
-	if ok, _ := c.Extension("STARTTLS"); ok {
-		tlsConfig := &tls.Config{
-			ServerName: cfg.Server,
+	if cfg.UseSSL == 1 {
+		if ok, _ := c.Extension("STARTTLS"); !ok {
+			return errors.New("o servidor SMTP não suporta STARTTLS")
 		}
-		if err := c.StartTLS(tlsConfig); err != nil {
+		if err := c.StartTLS(&tls.Config{ServerName: cfg.Server}); err != nil {
 			return fmt.Errorf("falha no STARTTLS: %w", err)
 		}
 	}
@@ -222,70 +223,5 @@ func SendTestEmail(cfg SMTPSettings, recipient string) error {
 		from, recipient,
 	))
 	addr := fmt.Sprintf("%s:%d", cfg.Server, cfg.Port)
-	var auth smtp.Auth
-	if cfg.Login != "" && cfg.Password != "" {
-		auth = smtp.PlainAuth("", cfg.Login, cfg.Password, cfg.Server)
-	}
-	if cfg.UseSSL == 1 {
-		conn, err := tls.Dial("tcp", addr, &tls.Config{ServerName: cfg.Server})
-		if err != nil {
-			return fmt.Errorf("falha SSL/TLS: %w", err)
-		}
-		defer conn.Close()
-		c, err := smtp.NewClient(conn, cfg.Server)
-		if err != nil {
-			return err
-		}
-		defer c.Close()
-		if auth != nil {
-			if err := c.Auth(auth); err != nil {
-				return fmt.Errorf("falha na autenticação SMTP: %w", err)
-			}
-		}
-		if err := c.Mail(from); err != nil {
-			return err
-		}
-		if err := c.Rcpt(recipient); err != nil {
-			return err
-		}
-		w, err := c.Data()
-		if err != nil {
-			return err
-		}
-		if _, err := w.Write(rawMsg); err != nil {
-			_ = w.Close()
-			return err
-		}
-		return w.Close()
-	}
-	c, err := smtp.Dial(addr)
-	if err != nil {
-		return fmt.Errorf("falha ao conectar ao servidor SMTP: %w", err)
-	}
-	defer c.Close()
-	if ok, _ := c.Extension("STARTTLS"); ok {
-		if err := c.StartTLS(&tls.Config{ServerName: cfg.Server}); err != nil {
-			return fmt.Errorf("falha no STARTTLS: %w", err)
-		}
-	}
-	if auth != nil {
-		if err := c.Auth(auth); err != nil {
-			return fmt.Errorf("falha na autenticação SMTP: %w", err)
-		}
-	}
-	if err := c.Mail(from); err != nil {
-		return err
-	}
-	if err := c.Rcpt(recipient); err != nil {
-		return err
-	}
-	w, err := c.Data()
-	if err != nil {
-		return err
-	}
-	if _, err := w.Write(rawMsg); err != nil {
-		_ = w.Close()
-		return err
-	}
-	return w.Close()
+	return sendSMTPMessage(cfg, addr, from, recipient, rawMsg)
 }

@@ -434,6 +434,7 @@
             progress: cfi,
             percentage: Number(progressPct) || 0,
             device: 'Web Reader',
+            format,
           }),
         });
       } catch {}

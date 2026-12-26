@@ -97,6 +97,7 @@
             progress: `page:${page}`,
             percentage: pct,
             device: 'Web Reader (PDF)',
+            format: 'pdf',
           }),
         });
       } catch {}
@@ -196,7 +197,7 @@
           viewport,
         });
         await textLayer.render();
-        applyPdfHighlights(textEl, num);
+        applyPdfHighlights(textEl, pageNum);
       } catch {}
     }
   }

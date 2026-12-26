@@ -35,6 +35,7 @@ type BookDetails struct {
 	Book
 	Comment     string            `json:"comment"`
 	Identifiers map[string]string `json:"identifiers"`
+	ShelfIDs    []int64           `json:"shelf_ids,omitempty"`
 }
 
 // PageResult estrutura de resposta paginada forçada (Zero Heap Spillover).

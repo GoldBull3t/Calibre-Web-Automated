@@ -115,15 +115,15 @@
           </div>
           <div class="pill">
             <span class="pill-k">VIP</span>
-            <span class="pill-v">{mamStatus.account.vip ? 'Sim ★' : 'Não'}</span>
+            <span class="pill-v">{mamStatus.account.is_vip ? 'Sim ★' : 'Não'}</span>
           </div>
           <div class="pill">
             <span class="pill-k">Bonus Points</span>
             <span class="pill-v">{mamStatus.account.bonus_points}</span>
           </div>
           <div class="pill">
-            <span class="pill-k">Seeding</span>
-            <span class="pill-v">{mamStatus.account.seeding}</span>
+            <span class="pill-k">Upload / Download</span>
+            <span class="pill-v">{mamStatus.account.uploaded || '0'} / {mamStatus.account.downloaded || '0'}</span>
           </div>
         </div>
       {/if}

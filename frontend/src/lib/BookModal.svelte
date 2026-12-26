@@ -2,7 +2,8 @@
   // @ts-nocheck
   import { onMount, createEventDispatcher } from 'svelte';
   import { toast } from './toast.js';
-  import { offlineBookIds, saveBookOffline, removeBookOffline } from './pwa.js';
+  import { offlineBookIds } from './pwa.js';
+  import { toggleBookOfflineCache } from './offlineBooks.js';
   import { sanitizeHtml } from './sanitize.js';
   export let bookId;
 
@@ -108,6 +109,7 @@
       const res = await fetch(`/api/books/${bookId}`);
       if (!res.ok) throw new Error('Falha ao carregar detalhes do livro.');
       book = await res.json();
+      bookShelfIds = new Set(book.shelf_ids || []);
       populateEditForm();
     } catch (e) {
       error = e.message;
@@ -331,15 +333,16 @@
   async function toggleOfflineStatus() {
     savingOffline = true;
     try {
-      if (isSavedOffline) {
-        await removeBookOffline(bookId);
-        toast.info('Livro removido do armazenamento offline.');
-      } else {
-        await saveBookOffline(bookId);
+      const fmts = (book?.formats || []).map(f => (f.format || '').toLowerCase()).filter(Boolean);
+      const primaryFmt = fmts.includes('epub') ? 'epub' : (fmts[0] || 'epub');
+      const nowSaved = await toggleBookOfflineCache(bookId, primaryFmt);
+      if (nowSaved) {
         toast.success('💾 Livro guardado para leitura offline no teu dispositivo!');
+      } else {
+        toast.info('Livro removido do armazenamento offline.');
       }
     } catch (e) {
-      toast.error('Erro ao atualizar armazenamento offline.');
+      toast.error(e?.message || 'Erro ao atualizar armazenamento offline.');
     } finally {
       savingOffline = false;
     }

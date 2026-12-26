@@ -113,11 +113,12 @@ type Watcher struct {
 
 func New(ingestDir, libraryDir string, db *database.DB) *Watcher {
 	return &Watcher{
-		ingestDir:  ingestDir,
-		libraryDir: libraryDir,
-		db:         db,
-		timers:     make(map[string]*time.Timer),
-		jobs:       make(chan string, 100),
+		ingestDir:     ingestDir,
+		libraryDir:    libraryDir,
+		quarantineDir: filepath.Join(libraryDir, "quarantine"),
+		db:            db,
+		timers:        make(map[string]*time.Timer),
+		jobs:          make(chan string, 100),
 	}
 }
 
@@ -144,6 +145,12 @@ func (w *Watcher) Start(ctx context.Context) error {
 		for {
 			select {
 			case <-ctx.Done():
+				w.mu.Lock()
+				for k, t := range w.timers {
+					t.Stop()
+					delete(w.timers, k)
+				}
+				w.mu.Unlock()
 				return
 			case event, ok := <-fsw.Events:
 				if !ok {
@@ -293,6 +300,7 @@ func (w *Watcher) processFile(srcPath string) error {
 	var postAbsBookDir string
 	var postFinalFilePath string
 	var postHasCover int
+	var postHashSize int64
 
 	if err := w.db.ExecuteWrite(func(tx *sql.Tx) error {
 		// 1. Obter ou Criar Autor
@@ -344,8 +352,9 @@ func (w *Watcher) processFile(srcPath string) error {
 					INSERT INTO data (book, format, uncompressed_size, name)
 					VALUES (?, ?, ?, ?)
 				`, existingBookID, meta.Format, fi.Size(), strings.TrimSuffix(finalFileName, "."+strings.ToLower(meta.Format)))
-				if fileHash != "" {
-					_ = w.db.RegisterBookHash(context.Background(), fileHash, existingBookID, meta.Format, fi.Size())
+				if err == nil && fileHash != "" {
+					postBookID = existingBookID
+					postHashSize = fi.Size()
 				}
 				return err
 			}
@@ -419,9 +428,9 @@ func (w *Watcher) processFile(srcPath string) error {
 			return fmt.Errorf("erro ao registrar formato: %w", err)
 		}
 
-		// Registo de Hash SHA-256 para desduplicação
+		// Registo de Hash SHA-256 fora da transação ExecuteWrite para evitar deadlock com rwPool
 		if fileHash != "" {
-			_ = w.db.RegisterBookHash(context.Background(), fileHash, bookID, meta.Format, uncompressedSize)
+			postHashSize = uncompressedSize
 		}
 
 		// 9. Inserir Sinopse em 'comments'
@@ -473,6 +482,10 @@ func (w *Watcher) processFile(srcPath string) error {
 	}
 
 	// 12. Sanitização Cirúrgica de CSS/HTML e Geração de Kepub (fora da transação SQLite)
+	if fileHash != "" && postBookID > 0 && postHashSize > 0 {
+		_ = w.db.RegisterBookHash(context.Background(), fileHash, postBookID, meta.Format, postHashSize)
+	}
+
 	if strings.EqualFold(meta.Format, "EPUB") {
 		_, _ = formats.SanitizeEPUB(postFinalFilePath, postFinalFilePath)
 
