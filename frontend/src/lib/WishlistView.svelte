@@ -117,9 +117,9 @@
     </div>
 
     <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-      <input type="text" class="form-control" placeholder="Título do livro..." bind:value={title} style="flex: 2; min-width: 200px;" />
-      <input type="text" class="form-control" placeholder="Autor (opcional)" bind:value={author} style="flex: 1.5; min-width: 160px;" />
-      <select class="form-control" bind:value={preferredFormat} style="width: 110px;">
+      <input type="text" class="cwa-input" placeholder="Título do livro..." bind:value={title} style="flex: 2; min-width: 200px;" />
+      <input type="text" class="cwa-input" placeholder="Autor (opcional)" bind:value={author} style="flex: 1.5; min-width: 160px;" />
+      <select class="cwa-select" bind:value={preferredFormat} style="width: 110px;">
         <option value="EPUB">EPUB</option>
         <option value="PDF">PDF</option>
         <option value="MOBI">MOBI</option>

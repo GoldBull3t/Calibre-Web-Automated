@@ -2,6 +2,7 @@
   // @ts-nocheck
   import { onMount, onDestroy } from 'svelte';
   import { toast } from './toast.js';
+  import SourcesSettingsPanel from './SourcesSettingsPanel.svelte';
 
   // Sub-abas: 'search' | 'settings'
   let activeSubTab = 'search';
@@ -585,7 +586,7 @@
           <div class="search-input-wrap">
             <input 
               type="text" 
-              class="form-control cwa-input" 
+              class="cwa-input" 
               placeholder="Pesquisar por título, autor ou tema..." 
               bind:value={query} 
               on:keydown={onKeyDown}
@@ -596,7 +597,7 @@
           </div>
 
           <div class="search-select-wrap">
-            <select class="form-control cwa-select" bind:value={selectedSource}>
+            <select class="cwa-select" bind:value={selectedSource}>
               <option value="">Todas as Fontes Ativas</option>
               {#each sources as s}
                 <option value={s.id}>{s.name} {!s.configured ? '(Sem API key)' : ''}</option>
@@ -605,7 +606,7 @@
           </div>
 
           <div class="search-select-wrap" style="max-width: 160px;">
-            <select class="form-control cwa-select" bind:value={selectedLang} on:change={() => { if (searched) executeSearch(); else loadBrowse(browseFeed, false); }}>
+            <select class="cwa-select" bind:value={selectedLang} on:change={() => { if (searched) executeSearch(); else loadBrowse(browseFeed, false); }}>
               <option value="">Todos os Idiomas</option>
               <option value="portuguese">Português</option>
               <option value="english">Inglês</option>
@@ -615,7 +616,7 @@
           </div>
 
           <div class="search-select-wrap" style="max-width: 155px;">
-            <select class="form-control cwa-select" bind:value={selectedFormat}>
+            <select class="cwa-select" bind:value={selectedFormat}>
               <option value="all">Todos os Formatos</option>
               <option value="epub">EPUB</option>
               <option value="pdf">PDF</option>
@@ -836,7 +837,6 @@
                   <button type="button" class="cwa-op-card" style="width: 100%; text-align: left; margin-bottom: 10px; cursor: pointer;" on:click={() => { selectedSource = s.id; }}>
                     <div>
                       <div class="op-title">
-                        <span class="glyphicon glyphicon-book" style="color: var(--accent); margin-right: 8px;"></span>
                         {s.name}
                       </div>
                       <div class="op-desc">{s.description}</div>
@@ -881,194 +881,27 @@
     <!-- SUB-TAB 2: PROVIDER SETTINGS & API KEYS                             -->
     <!-- =================================================================== -->
     {#if activeSubTab === 'settings'}
-      <div class="cwa-settings-section">
-        <h2 class="cwa-panel-title">
-          <span class="glyphicon glyphicon-cog"></span>
-          Credenciais &amp; Serviços de Livros
-        </h2>
-
-        {#if !isAdmin}
-          <div class="cwa-alert cwa-alert-warning">
-            São necessárias permissões de Administrador para alterar definições e credenciais.
-          </div>
-        {/if}
-
-        {#if isAdmin}
-          <div class="cwa-setting-row" style="flex-direction: column; align-items: stretch; gap: 12px; margin-bottom: 24px; padding: 18px; border-radius: 12px; background: var(--bg-primary); border: 1px solid var(--border-secondary);">
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px;">
-              <div>
-                <div class="cwa-setting-title">
-                  Ponte Telegram → Ingestão Automática
-                  <span class="cwa-badge {tgConfig.running ? 'cwa-badge-info' : 'cwa-badge-warning'}" style="margin-left: 10px;">
-                    {tgConfig.running ? `Ativo • ${tgConfig.ingested_count} livros` : 'Inativo'}
-                  </span>
-                </div>
-                <div class="cwa-setting-desc">
-                  Encaminha qualquer EPUB/PDF/MOBI/CBZ (ex.: do bot oficial da Z-Library no Telegram) para o teu bot do <code>@BotFather</code> e ele entra automaticamente na biblioteca.
-                </div>
-              </div>
-              <label class="cwa-switch">
-                <input type="checkbox" bind:checked={tgConfig.enabled} />
-                <span class="cwa-slider"></span>
-              </label>
-            </div>
-
-            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-              <input
-                type="password"
-                class="form-control cwa-input"
-                placeholder={tgConfig.has_token ? 'Token guardado (deixar vazio para manter)' : 'Token do @BotFather (ex: 123456:ABC...)'}
-                bind:value={tgTokenInput}
-                style="flex: 2; min-width: 220px;"
-              />
-              <input
-                type="number"
-                class="form-control cwa-input"
-                placeholder="Chat ID (0 = qualquer / enviar /id)"
-                bind:value={tgConfig.allowed_chat_id}
-                style="flex: 1; min-width: 160px;"
-              />
-              <button type="button" class="btn btn-primary btn-sm" on:click={saveTelegramConfig} disabled={tgSaving}>
-                {tgSaving ? 'A guardar...' : 'Guardar Telegram'}
-              </button>
-            </div>
-            {#if tgConfig.last_error}
-              <div class="cwa-alert cwa-alert-warning" style="margin: 0;">{tgConfig.last_error}</div>
-            {/if}
-          </div>
-        {/if}
-
-        <div class="cwa-providers-config-list">
-          {#each sources as s}
-            {@const form = configForms[s.id] || { values: {}, enabled: true }}
-            {@const test = testFeedback[s.id]}
-            {@const save = saveFeedback[s.id]}
-            {@const testing = isTesting[s.id]}
-            {@const saving = isSaving[s.id]}
-
-            <div class="cwa-setting-row" style="flex-direction: column; align-items: stretch; gap: 14px; margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid rgba(255,255,255,0.06);">
-              <div style="display: flex; justify-content: space-between; align-items: flex-start;">
-                <div class="cwa-setting-info">
-                  <div class="cwa-setting-title">
-                    <span class="glyphicon glyphicon-cloud" style="color: var(--accent); margin-right: 6px;"></span>
-                    {s.name}
-                    <span class="cwa-badge {s.enabled && s.configured ? 'cwa-badge-info' : 'cwa-badge-warning'}" style="margin-left: 8px;">
-                      {s.enabled && s.configured ? 'Active' : s.configured ? 'Disabled' : 'Requires API Key'}
-                    </span>
-                  </div>
-                  <div class="cwa-setting-desc">{s.description}</div>
-                </div>
-
-                {#if isAdmin}
-                  <div class="cwa-setting-control">
-                    <label class="cwa-switch" for="switch-{s.id}">
-                      <input 
-                        id="switch-{s.id}" 
-                        type="checkbox" 
-                        bind:checked={form.enabled} 
-                        on:change={() => saveConfig(s.id)} 
-                      />
-                      <span class="cwa-slider"></span>
-                    </label>
-                  </div>
-                {/if}
-              </div>
-
-              {#if s.fields && s.fields.length > 0}
-                <div class="cwa-fields-group">
-                  {#each s.fields as f}
-                    <div class="cwa-field-row">
-                      <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
-                        <label for="input-{s.id}-{f.key}" style="font-size: 12px; font-weight: 600; color: #cbd5e1;">
-                          {f.label}
-                        </label>
-                        {#if f.secret}
-                          <button type="button" on:click={() => { showSecretMap[s.id + '_' + f.key] = !showSecretMap[s.id + '_' + f.key]; }} style="font-size: 11px; color: var(--accent); background: none; border: none; padding: 0; cursor: pointer;">
-                            {showSecretMap[s.id + '_' + f.key] ? 'Hide' : 'Show'}
-                          </button>
-                        {/if}
-                      </div>
-
-                      <input 
-                        id="input-{s.id}-{f.key}"
-                        type={f.secret && !showSecretMap[s.id + '_' + f.key] ? 'password' : 'text'}
-                        class="form-control cwa-input"
-                        placeholder={f.default || ''}
-                        bind:value={form.values[f.key]}
-                        disabled={!isAdmin || saving}
-                      />
-                    </div>
-                  {/each}
-
-                  {#if s.id === 'zlibrary' && isAdmin}
-                    <div class="cwa-hint-box" style="margin-top: 6px;">
-                      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                        <strong>Login Direto Z-Library (obtém cookies automaticamente)</strong>
-                        {#if zlibQuota && zlibQuota.configured}
-                          <span class="cwa-badge cwa-badge-info">Quota hoje: {zlibQuota.downloads_left} / {zlibQuota.downloads_limit} restantes</span>
-                        {/if}
-                      </div>
-                      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                        <input type="email" class="form-control cwa-input" placeholder="Email Z-Library" bind:value={zlibEmail} style="flex: 1; min-width: 160px;" />
-                        <input type="password" class="form-control cwa-input" placeholder="Palavra-passe" bind:value={zlibPassword} style="flex: 1; min-width: 140px;" />
-                        <button type="button" class="btn btn-primary btn-sm" on:click={loginZLibrary} disabled={zlibLoggingIn}>
-                          {zlibLoggingIn ? 'A entrar...' : 'Entrar e Guardar Cookies'}
-                        </button>
-                      </div>
-                    </div>
-                  {/if}
-
-                  {#if s.id === 'annas'}
-                    <div class="cwa-hint-box">
-                      <strong>Recommended Mirrors:</strong>
-                      <div style="display: flex; gap: 6px; margin-top: 4px;">
-                        {#each ['https://annas-archive.li', 'https://annas-archive.se', 'https://annas-archive.org'] as mirror}
-                          <button class="btn btn-default btn-xs" type="button" on:click={() => { form.values.base_url = mirror; configForms = { ...configForms }; }}>
-                            {mirror.replace('https://', '')}
-                          </button>
-                        {/each}
-                      </div>
-                    </div>
-                  {/if}
-
-                  {#if s.id === 'zlibrary'}
-                    <div class="cwa-hint-box">
-                      <strong>Credenciais Z-Library (EAPI):</strong> Usa <code>https://z-lib.gd</code> (ou o teu domínio pessoal) no URL base e inicia sessão acima com o teu Email e Palavra-passe para guardar automaticamente os cookies <code>remix_userid</code> e <code>remix_userkey</code>.
-                    </div>
-                  {/if}
-
-                  {#if test}
-                    <div class="cwa-alert {test.ok ? 'cwa-alert-success' : 'cwa-alert-warning'}" style="margin: 8px 0;">
-                      {test.msg}
-                    </div>
-                  {/if}
-
-                  {#if save}
-                    <div class="cwa-alert {save.ok ? 'cwa-alert-success' : 'cwa-alert-warning'}" style="margin: 8px 0;">
-                      {save.msg}
-                    </div>
-                  {/if}
-
-                  {#if isAdmin}
-                    <div style="display: flex; gap: 10px; margin-top: 10px;">
-                      <button class="btn btn-default" type="button" on:click={() => testConnection(s.id)} disabled={testing || saving}>
-                        {testing ? 'A testar ligação...' : 'Testar Ligação'}
-                      </button>
-                      <button class="btn btn-primary" type="button" on:click={() => saveConfig(s.id)} disabled={saving}>
-                        {saving ? 'A guardar...' : 'Guardar Definições'}
-                      </button>
-                    </div>
-                  {/if}
-                </div>
-              {:else}
-                <div style="font-size: 13px; color: #94a3b8; padding-top: 6px;">
-                  Serviço público sem necessidade de chave API ou credenciais.
-                </div>
-              {/if}
-            </div>
-          {/each}
-        </div>
-      </div>
+      <SourcesSettingsPanel
+        {sources}
+        {isAdmin}
+        bind:tgConfig
+        bind:tgTokenInput
+        {tgSaving}
+        bind:configForms
+        {isSaving}
+        {saveFeedback}
+        {isTesting}
+        {testFeedback}
+        bind:showSecretMap
+        {zlibQuota}
+        bind:zlibEmail
+        bind:zlibPassword
+        {zlibLoggingIn}
+        {saveTelegramConfig}
+        {saveConfig}
+        {testConnection}
+        {loginZLibrary}
+      />
     {/if}
   </div>
 </div>

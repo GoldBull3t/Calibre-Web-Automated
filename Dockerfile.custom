@@ -21,11 +21,12 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -ldflags="-s -w" -o /
 # Stage 3: Runtime minimalista
 FROM alpine:3.20
 ARG TARGETARCH
+ARG KEPUBIFY_RELEASE=v4.0.4
 
 RUN apk --no-cache add ca-certificates tzdata wget p7zip su-exec \
     && KEP_ARCH="64bit" \
     && if [ "$TARGETARCH" = "arm64" ]; then KEP_ARCH="arm64"; fi \
-    && wget -q -O /usr/local/bin/kepubify "https://github.com/pgaskin/kepubify/releases/latest/download/kepubify-linux-${KEP_ARCH}" \
+    && wget -q -O /usr/local/bin/kepubify "https://github.com/pgaskin/kepubify/releases/download/${KEPUBIFY_RELEASE}/kepubify-linux-${KEP_ARCH}" \
     && chmod +x /usr/local/bin/kepubify \
     && apk del wget
 

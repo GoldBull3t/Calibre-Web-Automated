@@ -191,6 +191,36 @@ html, body {
   border-radius: var(--radius-md);
 }
 
+.btn-sm {
+  height: 30px !important;
+  padding: 0 10px !important;
+  font-size: 12px !important;
+}
+
+.cwa-input,
+.cwa-select {
+  height: 36px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-secondary);
+  border-radius: var(--radius-md);
+  padding: 0 12px;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 13px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cwa-input:focus,
+.cwa-select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-glow);
+}
+
+.cwa-input::placeholder {
+  color: var(--text-muted);
+}
+
 .cwa-badge-cwa {
   background: var(--accent-glow) !important;
   color: var(--accent) !important;
