@@ -523,6 +523,9 @@ func (h *Handler) CWAScheduledUpcomingOps(w http.ResponseWriter, r *http.Request
 
 // CWAScheduledCancel cancela uma tarefa agendada.
 func (h *Handler) CWAScheduledCancel(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.requireAdmin(w, r); !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"status": "cancelled"})
 }

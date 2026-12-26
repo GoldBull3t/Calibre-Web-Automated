@@ -594,10 +594,20 @@ func (h *Handler) UploadBook(w http.ResponseWriter, r *http.Request) {
 		fileHeaders = r.MultipartForm.File["btn-upload2"]
 	}
 
+	allowedUploadExts := map[string]bool{
+		".epub": true, ".pdf": true, ".mobi": true, ".azw": true,
+		".azw3": true, ".cbz": true, ".cbr": true, ".txt": true, ".fb2": true,
+	}
+
 	for _, fh := range fileHeaders {
 		cleanName := filepath.Base(fh.Filename)
 		if cleanName == "" || cleanName == "." || cleanName == ".." {
 			continue
+		}
+		ext := strings.ToLower(filepath.Ext(cleanName))
+		if !allowedUploadExts[ext] {
+			http.Error(w, "Tipo de ficheiro não suportado: "+ext, http.StatusBadRequest)
+			return
 		}
 
 		src, err := fh.Open()
@@ -606,14 +616,20 @@ func (h *Handler) UploadBook(w http.ResponseWriter, r *http.Request) {
 		}
 
 		dstPath := filepath.Join(h.ingestDir, cleanName)
-		dst, err := os.Create(dstPath)
+		tmpPath := dstPath + ".part"
+		dst, err := os.Create(tmpPath)
 		if err != nil {
 			src.Close()
 			continue
 		}
-		_, _ = io.Copy(dst, src)
-		dst.Close()
+		_, copyErr := io.Copy(dst, src)
+		closeErr := dst.Close()
 		src.Close()
+		if copyErr != nil || closeErr != nil {
+			_ = os.Remove(tmpPath)
+			continue
+		}
+		_ = os.Rename(tmpPath, dstPath)
 	}
 
 	if r.Header.Get("X-Requested-With") == "XMLHttpRequest" {
@@ -736,7 +752,7 @@ func (h *Handler) GetBookmark(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Bookmark(w http.ResponseWriter, r *http.Request) {
-	u := h.CurrentUser(r)
+	u := h.AuthenticatedUser(r)
 	if u == nil {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -1154,6 +1170,10 @@ func (h *Handler) SendBook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	recipient := strings.TrimSpace(r.URL.Query().Get("email"))
+	if recipient != "" && !auth.HasPermission(u, auth.RoleAdmin) {
+		writeJSONError(w, http.StatusForbidden, "Apenas administradores podem enviar livros para outro email")
+		return
+	}
 	if recipient == "" {
 		recipient = u.KindleMail
 	}

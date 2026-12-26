@@ -406,7 +406,13 @@ func main() {
 	mux.HandleFunc("GET /opds/download/{id}/{format}/", h.DownloadBook)
 
 	// 9. NextGen APIs (Real-time SSE, Cover Upload, Progress Sync, FTS5 Search, MAM 🐭🧀, Plugins & DeDRM)
-	mux.Handle("GET /api/events", events.GetBroker())
+	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
+		if h.CurrentUser(r) == nil {
+			http.Error(w, "Autenticação necessária", http.StatusUnauthorized)
+			return
+		}
+		events.GetBroker().ServeHTTP(w, r)
+	})
 	mux.HandleFunc("POST /api/books/{id}/cover", h.UploadCover)
 	mux.HandleFunc("GET /api/reader/progress/{id}", h.ReaderGetProgress)
 	mux.HandleFunc("POST /api/reader/progress/{id}", h.ReaderSaveProgress)

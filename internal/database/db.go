@@ -1317,17 +1317,60 @@ func (d *DB) DeleteBook(ctx context.Context, id int64) error {
 		}
 		_, err := tx.ExecContext(ctx, "DELETE FROM books WHERE id = ?", id)
 		if err == nil && d.appPool != nil {
-			appTables := []string{"book_read_link", "archived_book", "book_shelf_link", "bookmark", "book_hashes"}
+			appTables := []string{"book_read_link", "archived_book", "book_shelf_link", "bookmark", "cwa_book_hashes", "book_annotations"}
 			for _, at := range appTables {
-				col := "book_id"
-				if at == "bookmark" {
-					col = "book"
-				}
-				_, _ = d.appPool.ExecContext(ctx, fmt.Sprintf("DELETE FROM %s WHERE %s = ?", at, col), id)
+				_, _ = d.appPool.ExecContext(ctx, fmt.Sprintf("DELETE FROM %s WHERE book_id = ?", at), id)
 			}
 		}
 		return err
 	})
+}
+
+func isAdminRole(role int) bool {
+	return (role & 1) != 0
+}
+
+// GetBoolSetting lê uma flag booleana (0/1) permitida da tabela settings.
+func (d *DB) GetBoolSetting(ctx context.Context, column string, defaultVal bool) bool {
+	if d.appPool == nil {
+		return defaultVal
+	}
+	var query string
+	switch column {
+	case "config_anonbrowse":
+		query = "SELECT COALESCE(config_anonbrowse, 0) FROM settings LIMIT 1"
+	case "config_public_reg":
+		query = "SELECT COALESCE(config_public_reg, 0) FROM settings LIMIT 1"
+	default:
+		return defaultVal
+	}
+	var val int
+	if err := d.appPool.QueryRowContext(ctx, query).Scan(&val); err != nil {
+		return defaultVal
+	}
+	return val != 0
+}
+
+// SetBoolSetting atualiza uma flag booleana (0/1) permitida na tabela settings.
+func (d *DB) SetBoolSetting(ctx context.Context, column string, val bool) error {
+	if d.appPool == nil {
+		return errors.New("app.db não inicializado")
+	}
+	var query string
+	switch column {
+	case "config_anonbrowse":
+		query = "UPDATE settings SET config_anonbrowse = ?"
+	case "config_public_reg":
+		query = "UPDATE settings SET config_public_reg = ?"
+	default:
+		return fmt.Errorf("definição desconhecida: %s", column)
+	}
+	v := 0
+	if val {
+		v = 1
+	}
+	_, err := d.appPool.ExecContext(ctx, query, v)
+	return err
 }
 
 // GetUsers retorna a lista de utilizadores da base app.db.
@@ -1348,7 +1391,7 @@ func (d *DB) GetUsers(ctx context.Context) ([]User, error) {
 	for rows.Next() {
 		var u User
 		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.KindleMail, &u.Locale); err == nil {
-			u.IsAdmin = (u.Role&1) != 0 || (u.Role&16) != 0 || u.Role == 479
+			u.IsAdmin = isAdminRole(u.Role)
 			users = append(users, u)
 		}
 	}
@@ -1375,7 +1418,7 @@ func (d *DB) GetUserByName(ctx context.Context, name string) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	u.IsAdmin = (u.Role&1) != 0 || (u.Role&16) != 0 || u.Role == 479
+	u.IsAdmin = isAdminRole(u.Role)
 	return &u, nil
 }
 
@@ -1394,7 +1437,7 @@ func (d *DB) GetUserByEmail(ctx context.Context, email string) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	u.IsAdmin = (u.Role&1) != 0 || (u.Role&16) != 0 || u.Role == 479
+	u.IsAdmin = isAdminRole(u.Role)
 	return &u, nil
 }
 
@@ -1418,7 +1461,7 @@ func (d *DB) GetUserByID(ctx context.Context, id int64) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	u.IsAdmin = (u.Role&1) != 0 || (u.Role&16) != 0 || u.Role == 479
+	u.IsAdmin = isAdminRole(u.Role)
 	return &u, nil
 }
 
@@ -1433,10 +1476,7 @@ func (d *DB) CreateUserSession(ctx context.Context, userID int64, sessionKey str
 
 // GetUserBySessionKey valida o sessionKey e devolve o utilizador associado.
 func (d *DB) GetUserBySessionKey(ctx context.Context, sessionKey string) (*User, error) {
-	if d.appPool == nil {
-		if sessionKey != "" {
-			return &User{ID: 1, Name: "admin", Email: "admin@example.org", Role: 479, IsAdmin: true, Locale: "en"}, nil
-		}
+	if d.appPool == nil || strings.TrimSpace(sessionKey) == "" {
 		return nil, sql.ErrNoRows
 	}
 
@@ -1450,7 +1490,7 @@ func (d *DB) GetUserBySessionKey(ctx context.Context, sessionKey string) (*User,
 	if err != nil {
 		return nil, err
 	}
-	u.IsAdmin = (u.Role&1) != 0 || (u.Role&16) != 0 || u.Role == 479
+	u.IsAdmin = isAdminRole(u.Role)
 	return &u, nil
 }
 
@@ -2252,7 +2292,12 @@ func (d *DB) GetMagicShelfBooks(ctx context.Context, shelfID int64, userID int64
 	_ = d.EnsureMagicShelfTable(ctx)
 
 	var name, rules string
-	err := d.appPool.QueryRowContext(ctx, "SELECT name, COALESCE(rules, '') FROM magic_shelf WHERE id = ?", shelfID).Scan(&name, &rules)
+	var err error
+	if userID > 0 {
+		err = d.appPool.QueryRowContext(ctx, "SELECT name, COALESCE(rules, '') FROM magic_shelf WHERE id = ? AND (is_public = 1 OR user_id = ?)", shelfID, userID).Scan(&name, &rules)
+	} else {
+		err = d.appPool.QueryRowContext(ctx, "SELECT name, COALESCE(rules, '') FROM magic_shelf WHERE id = ? AND is_public = 1", shelfID).Scan(&name, &rules)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -2279,7 +2324,7 @@ func (d *DB) GetMagicShelfBooks(ctx context.Context, shelfID int64, userID int64
 			WHERE user_id = ? AND percentage > 0 AND percentage < 99
 			  AND document GLOB '[0-9]*' AND document NOT GLOB '*[^0-9]*'
 			UNION
-			SELECT DISTINCT book FROM bookmark WHERE user_id = ?
+			SELECT DISTINCT book_id FROM bookmark WHERE user_id = ?
 		`, userID, userID)
 		if err != nil {
 			return &PageResult[Book]{Items: []Book{}, TotalItems: 0, Page: page, PageSize: pageSize, TotalPages: 0}, nil
@@ -2370,11 +2415,11 @@ func (d *DB) DeleteUser(ctx context.Context, userID int64) error {
 }
 
 // DeleteQuarantineItem remove um registo da tabela cwa_quarantine.
-func (d *DB) DeleteQuarantineItem(ctx context.Context, id int64) error {
-	if d.appPool == nil {
+func (d *DB) DeleteQuarantineItem(ctx context.Context, id string) error {
+	if d.appPool == nil || strings.TrimSpace(id) == "" {
 		return nil
 	}
-	_, err := d.appPool.ExecContext(ctx, "DELETE FROM cwa_quarantine WHERE id = ?", id)
+	_, err := d.appPool.ExecContext(ctx, "DELETE FROM cwa_quarantine WHERE id = ?", strings.TrimSpace(id))
 	return err
 }
 
@@ -2779,7 +2824,7 @@ func (d *DB) GetUserByKoboToken(ctx context.Context, token string) (*User, error
 		}
 		return nil, err
 	}
-	u.IsAdmin = (u.Role&1) != 0 || (u.Role&16) != 0 || u.Role == 479
+	u.IsAdmin = isAdminRole(u.Role)
 	return &u, nil
 }
 

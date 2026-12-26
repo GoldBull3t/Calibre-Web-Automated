@@ -2,8 +2,8 @@ package handlers
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/crocodilestick/calibre-web-go/internal/auth"
@@ -60,8 +60,8 @@ func (h *Handler) APIDeleteQuarantine(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.requireAdmin(w, r); !ok {
 		return
 	}
-	var id int64
-	if _, err := fmt.Sscanf(r.PathValue("id"), "%d", &id); err != nil || id <= 0 {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
 		writeJSONError(w, http.StatusBadRequest, "ID inválido")
 		return
 	}

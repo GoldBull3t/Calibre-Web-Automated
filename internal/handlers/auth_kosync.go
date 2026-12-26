@@ -148,6 +148,11 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !h.db.GetBoolSetting(r.Context(), "config_public_reg", false) {
+		http.Error(w, "Registo público desativado pelo administrador.", http.StatusForbidden)
+		return
+	}
+
 	_ = r.ParseForm()
 	if formNext := r.FormValue("next"); formNext != "" {
 		nextURL = safeNextURL(formNext)
@@ -488,6 +493,11 @@ func (h *Handler) KOSyncUpdateProgress(w http.ResponseWriter, r *http.Request) {
 // KOSyncCreateUser gere criação de utilizadores via KOReader.
 func (h *Handler) KOSyncCreateUser(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	if !h.db.GetBoolSetting(r.Context(), "config_public_reg", false) {
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": 2003, "message": "Public registration disabled"})
+		return
+	}
 	var req struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
@@ -573,9 +583,10 @@ func (h *Handler) authenticateKobo(r *http.Request) *database.User {
 		if u, err := h.db.GetUserByKoboToken(r.Context(), token); err == nil && u != nil {
 			return u
 		}
+		return nil
 	}
 
-	return h.CurrentUser(r)
+	return h.AuthenticatedUser(r)
 }
 
 // KoboInitialization fornece o mapa de recursos da API Kobo.

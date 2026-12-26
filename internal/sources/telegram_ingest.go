@@ -215,7 +215,7 @@ func (tb *TelegramBridge) pollOnce(ctx context.Context, token string, allowedCha
 			continue
 		}
 		chatID := up.Message.Chat.ID
-		if allowedChatID > 0 && chatID != allowedChatID {
+		if allowedChatID != 0 && chatID != allowedChatID {
 			continue
 		}
 

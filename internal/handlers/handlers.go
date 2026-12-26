@@ -316,7 +316,7 @@ func (h *Handler) AuthMiddleware(next http.Handler) http.Handler {
 			}
 		}
 
-		if currentUser == nil {
+		if currentUser == nil && h.db.GetBoolSetting(r.Context(), "config_anonbrowse", false) {
 			if guest, err := h.db.GetUserByName(r.Context(), "Guest"); err == nil && guest != nil {
 				currentUser = guest
 			}
@@ -357,7 +357,11 @@ func (h *Handler) CSRFMiddleware(next http.Handler) http.Handler {
 				http.Error(w, "CSRF protection: cross-site request blocked", http.StatusForbidden)
 				return
 			}
-			if origin := r.Header.Get("Origin"); origin != "" && origin != "null" {
+			if origin := r.Header.Get("Origin"); origin != "" {
+				if origin == "null" {
+					http.Error(w, "CSRF protection: null origin blocked", http.StatusForbidden)
+					return
+				}
 				if u, err := url.Parse(origin); err != nil || !strings.EqualFold(u.Host, r.Host) {
 					http.Error(w, "CSRF protection: origin mismatch", http.StatusForbidden)
 					return

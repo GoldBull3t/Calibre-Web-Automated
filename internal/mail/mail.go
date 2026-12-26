@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	netmail "net/mail"
 	"net/smtp"
 	"os"
 	"path/filepath"
@@ -21,6 +22,17 @@ type SMTPSettings struct {
 	From     string
 }
 
+func validateSMTPAddress(addr string) (string, error) {
+	if strings.ContainsAny(addr, "\r\n") {
+		return "", errors.New("endereço de email inválido")
+	}
+	parsed, err := netmail.ParseAddress(strings.TrimSpace(addr))
+	if err != nil || parsed.Address == "" || strings.ContainsAny(parsed.Address, "\r\n") {
+		return "", errors.New("endereço de email inválido")
+	}
+	return parsed.Address, nil
+}
+
 // SendBookEmail monta a mensagem MIME com anexo em base64 e envia por SMTP.
 func SendBookEmail(cfg SMTPSettings, recipient, subject, bookFilePath, attachmentName string) error {
 	if cfg.Server == "" || cfg.Port == 0 {
@@ -29,6 +41,10 @@ func SendBookEmail(cfg SMTPSettings, recipient, subject, bookFilePath, attachmen
 	if recipient == "" {
 		return errors.New("endereço de email do destinatário não configurado no perfil")
 	}
+	var err error
+	if recipient, err = validateSMTPAddress(recipient); err != nil {
+		return err
+	}
 
 	from := cfg.From
 	if from == "" {
@@ -36,6 +52,9 @@ func SendBookEmail(cfg SMTPSettings, recipient, subject, bookFilePath, attachmen
 	}
 	if from == "" {
 		from = "calibre-web@localhost"
+	}
+	if from, err = validateSMTPAddress(from); err != nil {
+		return err
 	}
 
 	content, err := os.ReadFile(bookFilePath)
@@ -184,12 +203,19 @@ func SendTestEmail(cfg SMTPSettings, recipient string) error {
 	if recipient == "" {
 		return errors.New("endereço de email de destino é obrigatório")
 	}
+	var err error
+	if recipient, err = validateSMTPAddress(recipient); err != nil {
+		return err
+	}
 	from := cfg.From
 	if from == "" {
 		from = cfg.Login
 	}
 	if from == "" {
 		from = "calibre-web@localhost"
+	}
+	if from, err = validateSMTPAddress(from); err != nil {
+		return err
 	}
 	rawMsg := []byte(fmt.Sprintf(
 		"From: %s\r\nTo: %s\r\nSubject: Teste SMTP - Calibre-Web Automated\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nLigação SMTP verificada com sucesso!\r\n",

@@ -596,8 +596,9 @@ func TestOAuthLoginFlow(t *testing.T) {
 }
 
 func TestRegisterLoginByEmailLogoutAndAPICurrentUser(t *testing.T) {
-	_, h, cleanup := setupTestDB(t)
+	db, h, cleanup := setupTestDB(t)
 	defer cleanup()
+	_ = db.SetBoolSetting(context.Background(), "config_public_reg", true)
 
 	// 1. /api/me sem sessão (mesmo com AuthMiddleware injetando Guest) deve retornar 401
 	mw := h.AuthMiddleware(http.HandlerFunc(h.APICurrentUser))

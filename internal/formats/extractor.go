@@ -372,10 +372,12 @@ func UnpackZip(zipPath, destDir string) ([]string, error) {
 		".azw3": true, ".cbz": true, ".txt": true, ".fb2": true,
 	}
 
+	cleanDestDir := filepath.Clean(destDir) + string(os.PathSeparator)
 	var extractedFiles []string
+	const maxExtractBytes = 512 * 1024 * 1024
 
 	for _, f := range zr.File {
-		if f.FileInfo().IsDir() {
+		if f.FileInfo().IsDir() || f.Mode()&os.ModeSymlink != 0 {
 			continue
 		}
 		ext := strings.ToLower(filepath.Ext(f.Name))
@@ -384,7 +386,13 @@ func UnpackZip(zipPath, destDir string) ([]string, error) {
 		}
 
 		baseName := filepath.Base(f.Name)
-		destPath := filepath.Join(destDir, baseName)
+		if baseName == "" || baseName == "." || baseName == ".." {
+			continue
+		}
+		destPath := filepath.Clean(filepath.Join(destDir, baseName))
+		if !strings.HasPrefix(destPath, cleanDestDir) {
+			continue
+		}
 
 		rc, err := f.Open()
 		if err != nil {
@@ -397,9 +405,13 @@ func UnpackZip(zipPath, destDir string) ([]string, error) {
 			continue
 		}
 
-		_, _ = io.Copy(out, rc)
-		out.Close()
+		n, copyErr := io.Copy(out, io.LimitReader(rc, maxExtractBytes+1))
+		closeErr := out.Close()
 		rc.Close()
+		if copyErr != nil || closeErr != nil || n > maxExtractBytes {
+			_ = os.Remove(destPath)
+			continue
+		}
 
 		extractedFiles = append(extractedFiles, destPath)
 	}

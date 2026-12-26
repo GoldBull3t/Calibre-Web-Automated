@@ -187,6 +187,11 @@ func (h *Handler) OPDSFeed(w http.ResponseWriter, r *http.Request) {
 			if u := h.CurrentUser(r); u != nil {
 				uid = u.ID
 			}
+			shelf, sErr := h.db.GetShelfByID(r.Context(), id)
+			if sErr != nil || shelf == nil || (!shelf.IsPublic && shelf.UserID != uid) {
+				http.Error(w, "Sem permissão para aceder a esta estante", http.StatusForbidden)
+				return
+			}
 			var ids []int64
 			if pageRes, err := h.db.GetShelfBooks(r.Context(), id, uid, "new", 1, 50); err == nil && pageRes != nil {
 				for _, b := range pageRes.Items {

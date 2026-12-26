@@ -2,12 +2,14 @@ package cleaner
 
 import (
 	"archive/zip"
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -86,8 +88,17 @@ func extractZipSafe(zipPath, targetDir string) ([]string, error) {
 
 	cleanTarget := filepath.Clean(targetDir) + string(os.PathSeparator)
 	var files []string
+	var totalBytes int64
+	const maxTotalBytes = 1024 * 1024 * 1024 // 1 GB
+	const maxFiles = 500
 
 	for _, f := range r.File {
+		if len(files) >= maxFiles || totalBytes >= maxTotalBytes {
+			break
+		}
+		if f.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
 		destPath := filepath.Join(targetDir, f.Name)
 		cleanDest := filepath.Clean(destPath)
 
@@ -105,7 +116,7 @@ func extractZipSafe(zipPath, targetDir string) ([]string, error) {
 			continue
 		}
 
-		outFile, err := os.OpenFile(cleanDest, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.Mode())
+		outFile, err := os.OpenFile(cleanDest, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
 		if err != nil {
 			continue
 		}
@@ -123,7 +134,8 @@ func extractZipSafe(zipPath, targetDir string) ([]string, error) {
 		rc.Close()
 		closeErr := outFile.Close()
 
-		if copyErr == nil && closeErr == nil && n <= maxExtractBytes {
+		if copyErr == nil && closeErr == nil && n <= maxExtractBytes && totalBytes+n <= maxTotalBytes {
+			totalBytes += n
 			files = append(files, cleanDest)
 		} else {
 			_ = os.Remove(cleanDest)
@@ -140,23 +152,38 @@ func extractRarSafe(rarPath, targetDir string) ([]string, error) {
 
 	if _, err := exec.LookPath("unrar"); err == nil {
 		cmdName = "unrar"
-		args = []string{"x", "-y", "-inul", rarPath, targetDir}
+		args = []string{"x", "-y", "-inul", "--", rarPath, targetDir}
 	} else if _, err := exec.LookPath("7z"); err == nil {
 		cmdName = "7z"
-		args = []string{"x", "-y", fmt.Sprintf("-o%s", targetDir), rarPath}
+		args = []string{"x", "-y", fmt.Sprintf("-o%s", targetDir), "--", rarPath}
 	} else {
 		return nil, fmt.Errorf("utilitário unrar/7z não encontrado no sistema para descompactar .rar")
 	}
 
-	cmd := exec.Command(cmdName, args...)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, cmdName, args...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("%s failed: %w (output: %s)", cmdName, err, string(out))
 	}
 
+	cleanTarget := filepath.Clean(targetDir) + string(os.PathSeparator)
 	var extracted []string
 	_ = filepath.Walk(targetDir, func(path string, info os.FileInfo, err error) error {
-		if err == nil && !info.IsDir() {
-			extracted = append(extracted, path)
+		if err != nil {
+			return nil
+		}
+		linfo, lerr := os.Lstat(path)
+		if lerr == nil && linfo.Mode()&os.ModeSymlink != 0 {
+			_ = os.Remove(path)
+			return nil
+		}
+		cleanPath := filepath.Clean(path)
+		if cleanPath != filepath.Clean(targetDir) && !strings.HasPrefix(cleanPath, cleanTarget) {
+			return nil
+		}
+		if !info.IsDir() {
+			extracted = append(extracted, cleanPath)
 		}
 		return nil
 	})

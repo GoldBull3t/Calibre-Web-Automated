@@ -168,6 +168,15 @@ func (d *DB) GetPasskeyByCredentialID(ctx context.Context, credID string) (*Pass
 	return &pk, &u, nil
 }
 
+// UpdatePasskeySignCount persiste o novo contador de assinaturas FIDO2 após login válido.
+func (d *DB) UpdatePasskeySignCount(ctx context.Context, passkeyID int64, signCount uint32) error {
+	if d.appPool == nil {
+		return errors.New("app.db não inicializado")
+	}
+	_, err := d.appPool.ExecContext(ctx, `UPDATE user_passkey SET sign_count = ? WHERE id = ?`, int(signCount), passkeyID)
+	return err
+}
+
 // DeletePasskey elimina uma passkey pertencente ao utilizador.
 func (d *DB) DeletePasskey(ctx context.Context, userID, passkeyID int64) error {
 	if d.appPool == nil {

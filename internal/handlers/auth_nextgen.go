@@ -65,6 +65,21 @@ func isHTTPSRequest(r *http.Request) bool {
 	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
+func isValidWebAuthnOrigin(r *http.Request, origin string) bool {
+	u, err := url.Parse(strings.TrimSpace(origin))
+	if err != nil || u.Host == "" {
+		return false
+	}
+	if u.Scheme != "https" && u.Scheme != "http" {
+		return false
+	}
+	reqHost := r.Host
+	if reqHost == "" {
+		return strings.EqualFold(u.Hostname(), extractRPID(r))
+	}
+	return strings.EqualFold(u.Host, reqHost) || strings.EqualFold(u.Hostname(), extractRPID(r))
+}
+
 // APIPasskeyRegisterOptions devolve as opções de criação de uma nova Passkey para o utilizador atual.
 func (h *Handler) APIPasskeyRegisterOptions(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
@@ -113,10 +128,15 @@ func (h *Handler) APIPasskeyRegisterVerify(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	typ, challenge, _, _, err := auth.DecodeClientDataJSON(req.ClientData)
+	typ, challenge, origin, _, err := auth.DecodeClientDataJSON(req.ClientData)
 	if err != nil || typ != "webauthn.create" || !validateAndConsumeChallenge(challenge) {
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": "desafio WebAuthn inválido ou expirado"})
+		return
+	}
+	if !isValidWebAuthnOrigin(r, origin) {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "origem WebAuthn inválida"})
 		return
 	}
 
@@ -170,10 +190,15 @@ func (h *Handler) APIPasskeyLoginVerify(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	typ, challenge, _, _, err := auth.DecodeClientDataJSON(req.ClientData)
+	typ, challenge, origin, _, err := auth.DecodeClientDataJSON(req.ClientData)
 	if err != nil || typ != "webauthn.get" || !validateAndConsumeChallenge(challenge) {
 		w.WriteHeader(http.StatusUnauthorized)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": "desafio WebAuthn inválido ou expirado"})
+		return
+	}
+	if !isValidWebAuthnOrigin(r, origin) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "origem WebAuthn inválida"})
 		return
 	}
 
@@ -196,6 +221,7 @@ func (h *Handler) APIPasskeyLoginVerify(w http.ResponseWriter, r *http.Request) 
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": "contador de assinatura WebAuthn inválido (possível clonagem)"})
 		return
 	}
+	_ = h.db.UpdatePasskeySignCount(r.Context(), pk.ID, signCount)
 
 	// Cria e atribui a sessão de utilizador
 	sessionKey, err := auth.GenerateSessionKey()
@@ -507,9 +533,6 @@ func (h *Handler) OIDCCallback(w http.ResponseWriter, r *http.Request) {
 	var user *database.User
 	if claims.Email != "" && claims.EmailVerified {
 		user, _ = h.db.GetUserByEmail(r.Context(), claims.Email)
-	}
-	if user == nil && claims.PreferredUsername != "" {
-		user, _ = h.db.GetUserByName(r.Context(), claims.PreferredUsername)
 	}
 	if user == nil {
 		uname := "oidc_" + claims.Sub
