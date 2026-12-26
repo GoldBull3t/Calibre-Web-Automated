@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/crocodilestick/calibre-web-go/internal/auth"
 	"github.com/crocodilestick/calibre-web-go/internal/database"
@@ -323,6 +324,7 @@ func (h *Handler) DownloadBook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, sanitizeDispositionName(fileName)))
 	http.ServeFile(w, r, fullPath)
 }
@@ -390,6 +392,7 @@ func (h *Handler) ShowBookStream(w http.ResponseWriter, r *http.Request) {
 	case "CBR":
 		w.Header().Set("Content-Type", "application/vnd.comicbook-rar")
 	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s"`, sanitizeDispositionName(fileName)))
 	http.ServeFile(w, r, fullPath)

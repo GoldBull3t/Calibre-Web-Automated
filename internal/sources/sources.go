@@ -372,17 +372,38 @@ func (m *Manager) SearchStream(ctx context.Context, query, onlySource string, on
 		}(j)
 	}
 	wg.Wait()
+
 	sortResults(res.Results, query)
 	if strings.TrimSpace(query) != "" && (len(res.Results) > 0 || len(res.Errors) == 0) {
-		m.mu.Lock()
-		if m.searchCache == nil {
-			m.searchCache = make(map[string]cachedSearch)
+		m.cacheSearchResult(cacheKey, res)
+	}
+}
+
+func (m *Manager) cacheSearchResult(cacheKey string, res SearchResult) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.searchCache == nil {
+		m.searchCache = make(map[string]cachedSearch)
+	}
+	if len(m.searchCache) >= 100 {
+		now := time.Now()
+		for k, v := range m.searchCache {
+			if now.After(v.expiresAt) {
+				delete(m.searchCache, k)
+			}
 		}
-		m.searchCache[cacheKey] = cachedSearch{
-			res:       res,
-			expiresAt: time.Now().Add(5 * time.Minute),
+		if len(m.searchCache) >= 100 {
+			for k := range m.searchCache {
+				delete(m.searchCache, k)
+				if len(m.searchCache) < 80 {
+					break
+				}
+			}
 		}
-		m.mu.Unlock()
+	}
+	m.searchCache[cacheKey] = cachedSearch{
+		res:       res,
+		expiresAt: time.Now().Add(5 * time.Minute),
 	}
 }
 

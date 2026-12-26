@@ -190,6 +190,9 @@ func ListComicPages(filePath string) (*ComicInfo, error) {
 	}
 
 	comicCacheMu.Lock()
+	if len(comicCache) >= 64 {
+		comicCache = make(map[string]*ComicInfo)
+	}
 	comicCache[filePath] = info
 	comicCacheMu.Unlock()
 

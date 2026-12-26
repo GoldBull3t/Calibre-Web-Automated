@@ -64,7 +64,7 @@
     timer = setTimeout(async () => {
       searchingBooks = true;
       try {
-        const res = await fetch(`/api/books?query=${encodeURIComponent(q)}&page_size=6`);
+        const res = await fetch(`/api/books?query=${encodeURIComponent(q)}&limit=6`);
         if (res.ok) {
           const data = await res.json();
           bookResults = data.items || [];
