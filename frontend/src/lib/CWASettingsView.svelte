@@ -1,6 +1,9 @@
 <script>
   // @ts-nocheck
   import { onMount } from 'svelte';
+  import ConfirmDialog from './ConfirmDialog.svelte';
+
+  let pendingConfirm = null;
 
   let settings = null;
   let backups = [];
@@ -66,8 +69,15 @@
     } catch(e) {}
   }
 
-  async function deletePasskey(id) {
-    if (!confirm('Tens a certeza que desejas eliminar esta passkey?')) return;
+  async function deletePasskey(id, skipConfirm = false) {
+    if (!skipConfirm) {
+      pendingConfirm = {
+        title: 'Eliminar passkey',
+        message: 'Tens a certeza que desejas eliminar esta passkey?',
+        action: () => deletePasskey(id, true)
+      };
+      return;
+    }
     try {
       await fetch('/api/auth/passkeys/' + id, { method: 'DELETE' });
       await loadPasskeys();
@@ -204,8 +214,15 @@
     }
   }
 
-  async function deleteBackup(filename) {
-    if (!confirm(`Eliminar backup ${filename}?`)) return;
+  async function deleteBackup(filename, skipConfirm = false) {
+    if (!skipConfirm) {
+      pendingConfirm = {
+        title: 'Eliminar backup',
+        message: `Eliminar backup ${filename}?`,
+        action: () => deleteBackup(filename, true)
+      };
+      return;
+    }
     try {
       await fetch(`/api/backups/${encodeURIComponent(filename)}`, { method: 'DELETE' });
       backups = backups.filter(b => b.filename !== filename);
@@ -747,7 +764,7 @@
   }
   .auth-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
     gap: 18px;
   }
   .sub-auth-card {
@@ -871,8 +888,18 @@
     font-size: 12px;
     color: var(--accent);
     padding: 6px 10px;
-    background: rgba(56, 189, 248, 0.08);
+    background: var(--accent-glow);
     border-radius: var(--radius-sm);
   }
 </style>
+
+<ConfirmDialog
+  open={Boolean(pendingConfirm)}
+  title={pendingConfirm?.title || 'Confirmar'}
+  message={pendingConfirm?.message || ''}
+  confirmText="Eliminar"
+  danger={true}
+  onConfirm={() => { const fn = pendingConfirm?.action; pendingConfirm = null; fn?.(); }}
+  onCancel={() => { pendingConfirm = null; }}
+/>
 

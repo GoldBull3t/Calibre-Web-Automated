@@ -5,6 +5,8 @@
   import { offlineBookIds } from './pwa.js';
   import { toggleBookOfflineCache } from './offlineBooks.js';
   import { sanitizeHtml } from './sanitize.js';
+  import { focusTrap } from './focusTrap.js';
+  import ConfirmDialog from './ConfirmDialog.svelte';
   export let bookId;
 
   const dispatch = createEventDispatcher();
@@ -18,6 +20,7 @@
 
   // Edit Mode state
   let isEditing = false;
+  let confirmDeleteOpen = false;
   let editTitle = '';
   let editAuthors = '';
   let editSeries = '';
@@ -308,8 +311,9 @@
     }
   }
 
-  async function deleteBook() {
-    if (!confirm(`Tens a certeza que desejas eliminar "${book.title}" da biblioteca? Ficheiros físicos e metadados serão removidos.`)) {
+  async function deleteBook(skipConfirm = false) {
+    if (!skipConfirm) {
+      confirmDeleteOpen = true;
       return;
     }
     try {
@@ -447,7 +451,7 @@
 </script>
 
 <div class="modal-overlay" on:click={close} on:keydown={(e) => { if (e.key === 'Escape') close(); }} role="presentation">
-  <div class="modal-content glass-card" on:click|stopPropagation on:keydown={() => {}} role="dialog" aria-modal="true" tabindex="-1">
+  <div class="modal-content glass-card" use:focusTrap={{ onEscape: close }} on:click|stopPropagation on:keydown={() => {}} role="dialog" aria-modal="true" aria-label={book ? book.title : 'Detalhes do livro'} tabindex="-1">
     {#if loading}
       <div class="modal-loading">
         <div class="spinner"></div>
@@ -464,7 +468,7 @@
     {:else if book}
       <div class="modal-body">
         <!-- Close Button -->
-        <button class="close-btn" on:click={close} title="Fechar modal (Esc)">
+        <button class="close-btn" on:click={close} title="Fechar modal (Esc)" aria-label="Fechar modal">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="18" y1="6" x2="6" y2="18"></line>
             <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -1049,9 +1053,9 @@
     position: relative;
     max-width: 840px;
     width: 100%;
-    background: rgba(18, 20, 26, 0.94);
+    background: var(--bg-secondary);
     backdrop-filter: none;
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    border: 1px solid var(--border-secondary);
     border-radius: 20px;
     box-shadow: 0 32px 70px -15px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.05);
     overflow: hidden;
@@ -1147,12 +1151,11 @@
     bottom: 10px;
     right: 10px;
     left: 10px;
-    background: rgba(18, 20, 26, 0.85);
     background: var(--bg-secondary);
-    border: 1px solid rgba(255, 255, 255, 0.15);
+    border: 1px solid var(--border-secondary);
     border-radius: 20px;
     padding: 6px 12px;
-    color: #f4f4f5;
+    color: var(--text-primary);
     font-size: 11px;
     font-weight: 500;
     display: flex;
@@ -1970,3 +1973,13 @@
     }
   }
 </style>
+
+<ConfirmDialog
+  open={confirmDeleteOpen}
+  title="Eliminar livro"
+  message={book ? `Tens a certeza que desejas eliminar "${book.title}" da biblioteca? Ficheiros físicos e metadados serão removidos.` : ''}
+  confirmText="Eliminar"
+  danger={true}
+  onConfirm={() => { confirmDeleteOpen = false; deleteBook(true); }}
+  onCancel={() => { confirmDeleteOpen = false; }}
+/>

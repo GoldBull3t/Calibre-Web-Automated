@@ -143,6 +143,7 @@
     {:else if items.length === 0}
       <p style="color: var(--text-secondary); text-align: center; padding: 32px;">Nenhum livro na lista de desejos.</p>
     {:else}
+      <div style="overflow-x: auto;">
       <table class="table" style="width: 100%; border-collapse: collapse;">
         <thead>
           <tr style="border-bottom: 1px solid var(--border-primary); text-align: left; font-size: 12px; color: var(--text-secondary);">
@@ -171,6 +172,7 @@
           {/each}
         </tbody>
       </table>
+      </div>
     {/if}
   </div>
 </div>

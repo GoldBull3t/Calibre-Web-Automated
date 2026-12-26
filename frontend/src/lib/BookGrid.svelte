@@ -3,6 +3,8 @@
   import { createEventDispatcher } from 'svelte';
   import BookCard from './BookCard.svelte';
   import SkeletonGrid from './SkeletonGrid.svelte';
+  import ConfirmDialog from './ConfirmDialog.svelte';
+  import { toast } from './toast.js';
 
   export let books = [];
   export let totalBooks = 0;
@@ -28,6 +30,7 @@
   let selectedIds = new Set();
   let batchLoading = false;
   let shelves = [];
+  let confirmBatchDeleteOpen = false;
   let targetShelfId = '';
   let viewMode = (typeof localStorage !== 'undefined' && localStorage.getItem('cwa_grid_mode')) || 'grid';
 
@@ -144,7 +147,8 @@
       clearSelection();
       selectMode = false;
       dispatch('refresh');
-      alert(fail === 0 ? `✓ ${ok} livro(s) enriquecidos automaticamente!` : `Enriquecidos: ${ok}. Sem resultados: ${fail}.`);
+      if (fail === 0) toast.success(`${ok} livro(s) enriquecidos automaticamente!`);
+      else toast.warning(`Enriquecidos: ${ok}. Sem resultados: ${fail}.`);
     } catch {} finally {
       batchLoading = false;
     }
@@ -166,15 +170,17 @@
       }
       clearSelection();
       selectMode = false;
-      alert(fail === 0 ? `✓ ${ok} livro(s) enviados para o teu e-Reader!` : `Enviados: ${ok}. Falhas: ${fail} (verifica o email Kindle/SMTP nas definições).`);
+      if (fail === 0) toast.success(`${ok} livro(s) enviados para o teu e-Reader!`);
+      else toast.warning(`Enviados: ${ok}. Falhas: ${fail} (verifica o email Kindle/SMTP nas definições).`);
     } catch {} finally {
       batchLoading = false;
     }
   }
 
-  async function handleBatchAction(action) {
+  async function handleBatchAction(action, skipConfirm = false) {
     if (selectedIds.size === 0) return;
-    if (action === 'delete' && !confirm(`Eliminar ${selectedIds.size} livros selecionados? Esta ação não pode ser desfeita.`)) {
+    if (action === 'delete' && !skipConfirm) {
+      confirmBatchDeleteOpen = true;
       return;
     }
 
@@ -194,7 +200,7 @@
         dispatch('refresh');
       } else {
         const errData = await res.json().catch(() => ({}));
-        alert(errData.error || 'Sem permissão ou erro ao executar ação em lote.');
+        toast.error(errData.error || 'Sem permissão ou erro ao executar ação em lote.');
       }
     } catch (e) {
       console.error(e);
@@ -807,9 +813,26 @@
       gap: 12px;
     }
     .batch-bar {
+      bottom: 72px;
       flex-direction: column;
       border-radius: var(--radius-lg);
-      width: 90%;
+      width: 92%;
+      padding: 10px 14px;
+      gap: 10px;
+    }
+    .batch-actions {
+      flex-wrap: wrap;
+      justify-content: center;
     }
   }
 </style>
+
+<ConfirmDialog
+  open={confirmBatchDeleteOpen}
+  title="Eliminar livros selecionados"
+  message={`Eliminar ${selectedIds.size} livros selecionados? Esta ação não pode ser desfeita.`}
+  confirmText="Eliminar"
+  danger={true}
+  onConfirm={() => { confirmBatchDeleteOpen = false; handleBatchAction('delete', true); }}
+  onCancel={() => { confirmBatchDeleteOpen = false; }}
+/>

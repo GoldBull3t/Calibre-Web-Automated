@@ -1,7 +1,10 @@
 <script>
   // @ts-nocheck
   import { onMount, createEventDispatcher } from 'svelte';
+  import ConfirmDialog from './ConfirmDialog.svelte';
+  import { toast } from './toast.js';
   const dispatch = createEventDispatcher();
+  let pendingConfirm = null;
 
   let customShelves = [];
   let magicShelves = [];
@@ -62,9 +65,16 @@
     }
   }
 
-  async function deleteMagicShelf(id, e) {
-    e.stopPropagation();
-    if (!confirm('Eliminar esta estante inteligente?')) return;
+  async function deleteMagicShelf(id, e, skipConfirm = false) {
+    e?.stopPropagation();
+    if (!skipConfirm) {
+      pendingConfirm = {
+        title: 'Eliminar estante inteligente',
+        message: 'Eliminar esta estante inteligente?',
+        action: () => deleteMagicShelf(id, null, true)
+      };
+      return;
+    }
     try {
       const res = await fetch(`/api/shelves/magic/${id}`, { method: 'DELETE' });
       if (res.ok) await loadShelves();
@@ -86,7 +96,7 @@
         await loadShelves();
       } else {
         const data = await res.json().catch(() => ({}));
-        alert(data.error || 'Autenticação necessária para criar estantes.');
+        toast.error(data.error || 'Autenticação necessária para criar estantes.');
       }
     } catch (e) {
       console.error(e);
@@ -95,16 +105,23 @@
     }
   }
 
-  async function deleteShelf(id, e) {
-    e.stopPropagation();
-    if (!confirm('Tens a certeza que desejas eliminar esta estante?')) return;
+  async function deleteShelf(id, e, skipConfirm = false) {
+    e?.stopPropagation();
+    if (!skipConfirm) {
+      pendingConfirm = {
+        title: 'Eliminar estante',
+        message: 'Tens a certeza que desejas eliminar esta estante?',
+        action: () => deleteShelf(id, null, true)
+      };
+      return;
+    }
     try {
       const res = await fetch(`/api/shelves/${id}`, { method: 'DELETE' });
       if (res.ok) {
         await loadShelves();
       } else {
         const data = await res.json().catch(() => ({}));
-        alert(data.error || 'Sem permissão para eliminar esta estante.');
+        toast.error(data.error || 'Sem permissão para eliminar esta estante.');
       }
     } catch (err) {
       console.error(err);
@@ -350,7 +367,7 @@
 
   .shelves-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
     gap: 16px;
   }
 
@@ -569,7 +586,7 @@
   .spinner {
     width: 28px;
     height: 28px;
-    border: 3px solid rgba(56, 189, 248, 0.15);
+    border: 3px solid var(--accent-glow);
     border-top-color: var(--accent);
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
@@ -577,3 +594,13 @@
   }
   @keyframes spin { to { transform: rotate(360deg); } }
 </style>
+
+<ConfirmDialog
+  open={Boolean(pendingConfirm)}
+  title={pendingConfirm?.title || 'Confirmar'}
+  message={pendingConfirm?.message || ''}
+  confirmText="Eliminar"
+  danger={true}
+  onConfirm={() => { const fn = pendingConfirm?.action; pendingConfirm = null; fn?.(); }}
+  onCancel={() => { pendingConfirm = null; }}
+/>

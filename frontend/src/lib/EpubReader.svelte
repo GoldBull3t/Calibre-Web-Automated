@@ -356,6 +356,10 @@
       'img, svg': {
         'max-width': '100% !important',
         height: 'auto !important',
+      },
+      'pre, code, pre *, code *': {
+        'font-family': 'ui-monospace, "SFMono-Regular", Consolas, monospace !important',
+        'text-align': 'left !important',
       }
     });
     rendition.themes.fontSize(`${fontSize}%`);
@@ -1046,12 +1050,20 @@
   }
 
   .reader-topbar.hidden-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
     transform: translateY(-100%);
     opacity: 0;
     pointer-events: none;
   }
 
   .reader-bottombar.hidden-bar {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
     transform: translateY(100%);
     opacity: 0;
     pointer-events: none;

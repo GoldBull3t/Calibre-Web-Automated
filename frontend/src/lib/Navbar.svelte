@@ -71,9 +71,14 @@
         <span>Estantes</span>
       </button>
 
-      <button type="button" class="cwa-nav-btn" class:active={activeTab === 'acquire' || activeTab === 'sources' || activeTab === 'wishlist' || activeTab === 'mam'} on:click={() => setTab('acquire')}>
+      <button type="button" class="cwa-nav-btn" class:active={activeTab === 'acquire' || activeTab === 'sources' || activeTab === 'wishlist' || activeTab === 'mam'} aria-current={(activeTab === 'acquire' || activeTab === 'sources' || activeTab === 'wishlist' || activeTab === 'mam') ? 'page' : undefined} on:click={() => setTab('acquire')}>
         <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
         <span>Obter Livros</span>
+      </button>
+
+      <button type="button" class="cwa-nav-btn" class:active={activeTab === 'system' || activeTab === 'cwa_settings' || activeTab === 'fts' || activeTab === 'duplicates' || activeTab === 'plugins' || activeTab === 'stats'} aria-current={(activeTab === 'system' || activeTab === 'cwa_settings' || activeTab === 'fts' || activeTab === 'duplicates' || activeTab === 'plugins' || activeTab === 'stats') ? 'page' : undefined} on:click={() => setTab('system')}>
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+        <span>{currentUser?.is_admin ? 'Sistema' : 'Pesquisa FTS'}</span>
       </button>
     </nav>
 
@@ -92,7 +97,7 @@
         on:input={() => dispatch('search', { query: searchQuery })}
       />
       {#if searchQuery}
-        <button type="button" class="clear-btn" on:click={() => { searchQuery = ''; dispatch('search', { query: '' }); }}>✕</button>
+        <button type="button" class="clear-btn" aria-label="Limpar pesquisa" on:click={() => { searchQuery = ''; dispatch('search', { query: '' }); }}>✕</button>
       {/if}
     </div>
 
@@ -130,7 +135,7 @@
         </a>
       {/if}
 
-      <button type="button" class="cwa-btn-icon" on:click={toggleTheme} title="Alternar Tema">
+      <button type="button" class="cwa-btn-icon" on:click={toggleTheme} title="Alternar Tema" aria-label="Alternar tema claro/escuro">
         {#if theme === 'dark'}
           <svg viewBox="0 0 24 24" width="14" height="14"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
         {:else}
@@ -138,7 +143,7 @@
         {/if}
       </button>
 
-      <button type="button" class="cwa-upload-btn" on:click={() => dispatch('openUpload')} title="Adicionar Livro">
+      <button type="button" class="cwa-upload-btn" on:click={() => dispatch('openUpload')} title="Adicionar Livro" aria-label="Adicionar livro">
         <svg viewBox="0 0 24 24" width="13" height="13"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
         <span class="hidden-xs">Adicionar</span>
       </button>
@@ -166,6 +171,11 @@
   <button type="button" class="bottom-nav-item" class:active={activeTab === 'acquire' || activeTab === 'sources' || activeTab === 'wishlist' || activeTab === 'mam'} on:click={() => setTab('acquire')}>
     <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
     <span>Obter</span>
+  </button>
+
+  <button type="button" class="bottom-nav-item" class:active={activeTab === 'system' || activeTab === 'cwa_settings' || activeTab === 'fts' || activeTab === 'duplicates' || activeTab === 'plugins' || activeTab === 'stats'} on:click={() => setTab('system')}>
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+    <span>{currentUser?.is_admin ? 'Sistema' : 'FTS'}</span>
   </button>
 </nav>
 

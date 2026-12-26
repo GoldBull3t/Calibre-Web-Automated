@@ -2,6 +2,8 @@
   // @ts-nocheck
   import { createEventDispatcher, onDestroy } from 'svelte';
   import { toast } from './toast.js';
+  import ConfirmDialog from './ConfirmDialog.svelte';
+  let pendingDeleteUser = null;
   import CWASettingsView from './CWASettingsView.svelte';
   import FTSView from './FTSView.svelte';
   import DuplicatesView from './DuplicatesView.svelte';
@@ -106,8 +108,11 @@
     }
   }
 
-  async function deleteUser(u) {
-    if (!confirm(`Remover o utilizador "${u.name}"?`)) return;
+  async function deleteUser(u, skipConfirm = false) {
+    if (!skipConfirm) {
+      pendingDeleteUser = u;
+      return;
+    }
     try {
       const res = await fetch(`/api/admin/users/${u.id}`, { method: 'DELETE' });
       if (res.ok) {
@@ -684,3 +689,13 @@
     .hub-container { padding: 0 12px 48px; }
   }
 </style>
+
+<ConfirmDialog
+  open={Boolean(pendingDeleteUser)}
+  title="Remover utilizador"
+  message={pendingDeleteUser ? `Remover o utilizador "${pendingDeleteUser.name}"?` : ''}
+  confirmText="Remover"
+  danger={true}
+  onConfirm={() => { const u = pendingDeleteUser; pendingDeleteUser = null; if (u) deleteUser(u, true); }}
+  onCancel={() => { pendingDeleteUser = null; }}
+/>

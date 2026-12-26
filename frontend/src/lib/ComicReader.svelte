@@ -19,6 +19,7 @@
   let viewMode = prefs.viewMode || 'single'; // 'single' | 'webtoon'
   let mangaRtl = !!prefs.mangaRtl;         // Direita -> Esquerda
   let fitMode = prefs.fitMode || 'contain';  // 'contain' | 'width'
+  let zoom = 100;
 
   let totalPages = 0;
   let currentPage = 1; // 1-indexed for UI, 0-indexed for API
@@ -87,8 +88,12 @@
 
   function handleKeydown(e) {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
-    if (e.key === 'ArrowLeft') { e.preventDefault(); stepLeft(); }
+    if (e.key === 'Escape') { e.preventDefault(); onClose(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); stepLeft(); }
     else if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); stepRight(); }
+    else if (e.key === '+' || e.key === '=') { e.preventDefault(); zoom = Math.min(250, zoom + 25); }
+    else if (e.key === '-') { e.preventDefault(); zoom = Math.max(50, zoom - 25); }
+    else if (e.key === '0') { e.preventDefault(); zoom = 100; }
     else if (e.key === 'f' || e.key === 'F') toggleFullscreen();
   }
 
@@ -176,12 +181,15 @@
       <button
         type="button"
         class="icon-btn"
-        on:click={() => { fitMode = fitMode === 'contain' ? 'width' : 'contain'; persistPrefs(); }}
+        on:click={() => { fitMode = fitMode === 'contain' ? 'width' : 'contain'; zoom = 100; persistPrefs(); }}
         title="Ajuste de Imagem"
       >
         <span>{fitMode === 'contain' ? 'Ecrã' : 'Largura'}</span>
       </button>
-      <button type="button" class="icon-btn" on:click={toggleFullscreen} title="Ecrã Completo (F)">
+      <button type="button" class="icon-btn" on:click={() => { zoom = Math.max(50, zoom - 25); }} title="Diminuir zoom (-)" aria-label="Diminuir zoom">−</button>
+      <button type="button" class="icon-btn" on:click={() => { zoom = 100; }} title="Repor zoom (0)" aria-label="Repor zoom">{zoom}%</button>
+      <button type="button" class="icon-btn" on:click={() => { zoom = Math.min(250, zoom + 25); }} title="Aumentar zoom (+)" aria-label="Aumentar zoom">+</button>
+      <button type="button" class="icon-btn" on:click={toggleFullscreen} title="Ecrã Completo (F)" aria-label="Ecrã completo">
         <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
       </button>
     </div>
@@ -218,8 +226,9 @@
         src="/api/comic/{bookId}/page/{currentPage - 1}"
         alt="Página {currentPage}"
         class="comic-img"
-        class:fit-contain={fitMode === 'contain'}
-        class:fit-width={fitMode === 'width'}
+        class:fit-contain={fitMode === 'contain' && zoom === 100}
+        class:fit-width={fitMode === 'width' && zoom === 100}
+        style={zoom !== 100 ? `width: ${zoom}%; max-width: none; max-height: none;` : ''}
       />
       <button type="button" class="nav-zone nav-next" on:click={stepRight} aria-label="Seguinte">›</button>
     {/if}
@@ -346,5 +355,9 @@
   .spinner { width: 30px; height: 30px; border: 3px solid rgba(255, 255, 255, 0.15); border-top-color: #d97706; border-radius: 50%; animation: spin 0.8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
-  @media (max-width: 640px) { .btn-label { display: none; } }
+  @media (max-width: 640px) {
+    .btn-label { display: none; }
+    .comic-topbar { height: auto; min-height: 48px; flex-wrap: wrap; padding: 6px 10px; }
+    .bar-right { flex-wrap: wrap; justify-content: flex-end; }
+  }
 </style>

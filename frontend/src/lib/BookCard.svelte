@@ -55,8 +55,9 @@
   class="book-card glass glass-hover" 
   class:selected={isSelected}
   on:click={onCardClick} 
-  on:keydown={(e) => { if (e.key === 'Enter') onCardClick(); }} 
+  on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onCardClick(); } }} 
   role="button" 
+  aria-label={book.title}
   tabindex="0">
   
   <!-- Cover Container -->
@@ -81,14 +82,9 @@
 
     <!-- Multi-select checkbox -->
     {#if selectMode}
-      <div 
-        class="checkbox-wrap" 
-        on:click={onCheckboxClick} 
-        on:keydown={(e) => { if (e.key === 'Enter') onCheckboxClick(e); }}
-        role="button" 
-        tabindex="0">
-        <input type="checkbox" checked={isSelected} />
-      </div>
+      <label class="checkbox-wrap">
+        <input type="checkbox" checked={isSelected} aria-label="Selecionar {book.title}" on:click|stopPropagation on:change={onCheckboxClick} />
+      </label>
     {/if}
 
     <!-- Read Status Badge -->
